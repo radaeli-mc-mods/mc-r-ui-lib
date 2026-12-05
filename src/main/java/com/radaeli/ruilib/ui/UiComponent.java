@@ -204,4 +204,12 @@ public abstract class UiComponent {
     public Tooltip tooltipAt(double mouseX, double mouseY) {
         return tooltip();
     }
+
+    /**
+     * Item whose vanilla tooltip the screen shows at this point when the component has no tooltip of
+     * its own there. A tooltip set with {@link #tooltip(Component...)} replaces the item tooltip.
+     */
+    public net.minecraft.world.item.ItemStack itemTooltipAt(double mouseX, double mouseY) {
+        return net.minecraft.world.item.ItemStack.EMPTY;
+    }
 }

@@ -17,6 +17,7 @@ public class UiScreen extends UiPlatformScreen {
     private final UiTheme themeOverride;
     private UiTheme layoutTheme;
     private final ToastHost toastHost = new ToastHost();
+    private boolean keyboardFocus;
     private UiComponent focusedComponent;
     private UiComponent focusBeforeModal;
     private UiComponent pressedComponent;
@@ -84,14 +85,25 @@ public class UiScreen extends UiPlatformScreen {
 
     protected final void renderToolkitTooltip(UiContext context,UiComponent active,UiComponent focus){
         UiComponent hovered=active.inspectionHitTest(context.mouseX(),context.mouseY());
-        if(hovered instanceof ItemPreview preview)preview.renderTooltip(context);
         Tooltip tooltip=hovered==null?null:hovered.tooltipAt(context.mouseX(),context.mouseY());
         int x=(int)context.mouseX(),y=(int)context.mouseY();
-        if(tooltip==null&&focus!=null&&focus.isEnabled()&&focus.isFocused()&&focus.bounds().width()>0){
+        // One tooltip at a time: the component's own text wins over the item it shows.
+        if(tooltip==null&&hovered!=null){
+            ItemStack item=hovered.itemTooltipAt(context.mouseX(),context.mouseY());
+            if(!item.isEmpty()){ItemRenderer.renderTooltip(context,item);return;}
+        }
+        // Focus tooltips help keyboard navigation; after a click they would stay behind the pointer.
+        if(tooltip==null&&keyboardFocus&&focus!=null&&focus.isEnabled()&&focus.isFocused()&&focus.bounds().width()>0){
             tooltip=focus.tooltip();x=focus.bounds().right();y=focus.bounds().y();
         }
         if(tooltip!=null)UiPaint.tooltip(context,tooltip,x,y);
     }
+
+    /** Records that the player is navigating with the keyboard, which shows focus tooltips. */
+    protected final void markKeyboardInput() { keyboardFocus = true; }
+
+    /** Records pointer input, which hides focus tooltips until the next key press. */
+    protected final void markPointerInput() { keyboardFocus = false; }
 
     protected void renderToastOverlay(GuiGraphics graphics, int mouseX, int mouseY) {
         graphics.pose().pushPose();
@@ -123,6 +135,7 @@ public class UiScreen extends UiPlatformScreen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        markPointerInput();
         ensureThemeLayout();
         Select<?> select = openSelect();
         if (select != null) {
@@ -209,6 +222,7 @@ public class UiScreen extends UiPlatformScreen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        markKeyboardInput();
         ensureThemeLayout();
         if (closingModal != null) return true;
         Select<?> select = openSelect();

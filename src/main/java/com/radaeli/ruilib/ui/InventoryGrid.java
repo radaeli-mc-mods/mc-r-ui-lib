@@ -216,7 +216,6 @@ public final class InventoryGrid extends UiComponent {
             if (!stack.isEmpty()) {
                 int itemOffset = (slotSize - 16) / 2;
                 ItemRenderer.render(context, stack, x + itemOffset, y + itemOffset);
-                if (hovered) ItemRenderer.renderTooltip(context, stack);
             }
         }
     }
@@ -331,5 +330,11 @@ public final class InventoryGrid extends UiComponent {
         }
         int hotbarIndex = 27 + (row - playerMainRows()) * columns + column;
         return hotbarIndex < 36 ? hotbarIndex : -1;
+    }
+
+    @Override
+    public ItemStack itemTooltipAt(double mouseX, double mouseY) {
+        int slot = slotIndexAt(mouseX, mouseY);
+        return slot < 0 ? ItemStack.EMPTY : itemAt(slot);
     }
 }

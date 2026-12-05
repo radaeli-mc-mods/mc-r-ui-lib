@@ -350,6 +350,16 @@ public final class UiValidation extends UiScreen {
         tabs.setFocused(true);tabs.keyPressed(GLFW.GLFW_KEY_UP,0,0);check(tabs.selectedIndex()==0,"side tabs use vertical keyboard arrows");
         var bounded=Stepper.ofRange(Component.literal("Range"),0,10,1,10,v->Component.literal(v.toString()),v->actions[0]++);
         check(bounded.canStep(-1)&&!bounded.canStep(1)&&actions[0]==0,"bounded stepper disables only the unavailable direction");
+        var slotsLabel=Component.literal("Slots");
+        var slots=Stepper.ofRange(slotsLabel,2,8,1,5,v->Component.literal(v.toString()),v->{});
+        var natural=slots.measureNatural(font,theme,1000,100);
+        var stepLayout=Stepper.layout(font,theme,new Bounds(0,0,natural.width(),natural.height()),slotsLabel,Component.literal("5"));
+        check(stepLayout.plus().x()-stepLayout.minus().right()>=30&&font.width(slotsLabel)<=stepLayout.labelRight()
+            &&natural.height()>=theme.tokens().buttonMinimumHeight(),"Workshop stepper natural size fits label, arrows and value");
+        var itemCard=new ItemCard(new ItemStack(Items.STONE),Component.literal("Stone"),()->{});
+        itemCard.layout(font,theme,new Bounds(0,0,100,24));itemCard.tooltip(Component.literal("Custom"));
+        check(!itemCard.itemTooltipAt(5,5).isEmpty()&&itemCard.itemTooltipAt(200,5).isEmpty()&&itemCard.tooltipAt(5,5)!=null,
+            "item card reports its item for the screen's single tooltip pass");
         var list=new ScrollView(0);var child=list.add(new Label(Component.literal("A long row")));list.layout(font,theme,new Bounds(0,0,100,50));
         check(child.bounds().right()<=100-theme.skin().metrics().scrollbarHitWidth(),"Workshop reserves the scrollbar gutter");
     }

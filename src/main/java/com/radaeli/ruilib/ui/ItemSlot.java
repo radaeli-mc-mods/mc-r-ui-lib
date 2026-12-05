@@ -130,7 +130,6 @@ public final class ItemSlot extends UiComponent {
         if (!itemStack.isEmpty()) {
             ItemRenderer.render(context, itemStack, bounds().centerX() - ICON_SIZE / 2,
                     bounds().centerY() - ICON_SIZE / 2);
-            if (hovered) ItemRenderer.renderTooltip(context, itemStack);
         } else {
             int color = isEnabled() ? context.theme().palette().mutedText()
                     : context.theme().palette().disabled();
@@ -173,5 +172,10 @@ public final class ItemSlot extends UiComponent {
     @Override
     public boolean isFocusable() {
         return true;
+    }
+
+    @Override
+    public ItemStack itemTooltipAt(double mouseX, double mouseY) {
+        return isEnabled() && bounds().contains(mouseX, mouseY) ? itemStack : ItemStack.EMPTY;
     }
 }

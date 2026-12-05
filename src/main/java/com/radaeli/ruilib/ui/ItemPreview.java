@@ -43,4 +43,9 @@ public final class ItemPreview extends UiComponent {
   public void renderTooltip(UiContext context) {
     ItemRenderer.renderTooltip(context, stack);
   }
+
+  @Override
+  public ItemStack itemTooltipAt(double mouseX, double mouseY) {
+    return bounds().contains(mouseX, mouseY) ? stack : ItemStack.EMPTY;
+  }
 }

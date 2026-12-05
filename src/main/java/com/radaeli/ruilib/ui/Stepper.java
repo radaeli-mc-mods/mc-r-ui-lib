@@ -134,8 +134,22 @@ public final class Stepper<T> extends UiComponent {
         onChange.accept(next);
     }
 
+    /** Width of each Workshop arrow button once the stepper is at least four arrows wide. */
+    private static final int WORKSHOP_ARROW = 18;
+
+    private static int workshopValueWidth(Font font, UiTheme theme, Component value) {
+        return Math.max(30, UiText.width(font, value, theme) + 8);
+    }
+
     @Override
     protected UiSize measureIntrinsic(Font font, UiTheme theme, int maxWidth, int maxHeight) {
+        if (theme.skin().pixelated()) {
+            int labelWidth = UiText.width(font, label, theme);
+            int width = Math.max(WORKSHOP_ARROW * 4, (labelWidth > 0 ? labelWidth + 4 : 0)
+                    + WORKSHOP_ARROW * 2 + workshopValueWidth(font, theme, model.format(value)));
+            int height = Math.max(UiText.height(font, theme) + 2, theme.tokens().buttonMinimumHeight());
+            return new UiSize(width, height).constrain(maxWidth, maxHeight);
+        }
         int gap = theme.tokens().smallGap();
         int arrows = UiText.width(font, MINUS + " ", theme) + UiText.width(font, " " + PLUS, theme);
         return new UiSize(UiText.width(font, label, theme) + gap * 2 + arrows
@@ -227,7 +241,9 @@ public final class Stepper<T> extends UiComponent {
     public static Layout layout(Font font, UiTheme theme, Bounds bounds, Component label, Component value) {
         int textY = bounds.centerY() - UiText.height(font, theme) / 2;
         if(theme.skin().pixelated()){
-            int arrow=Math.min(18,Math.max(8,bounds.width()/4));int valueWidth=Math.min(Math.max(30,UiText.width(font,value,theme)+8),Math.max(0,bounds.width()/2-arrow*2));
+            // The arrows and value take what they need on the right; the label keeps the rest.
+            int arrow=Math.min(18,Math.max(8,bounds.width()/4));int labelWidth=UiText.width(font,label,theme);
+            int valueWidth=Math.min(workshopValueWidth(font,theme,value),Math.max(0,bounds.width()-arrow*2-(labelWidth>0?labelWidth+4:0)));
             int minusX=bounds.right()-arrow*2-valueWidth;
             return new Layout(new Bounds(minusX,bounds.y(),arrow,bounds.height()),new Bounds(bounds.right()-arrow,bounds.y(),arrow,bounds.height()),
                 minusX-4,minusX+arrow+4,textY);
