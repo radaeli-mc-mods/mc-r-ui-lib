@@ -77,7 +77,6 @@ public final class ItemCard extends UiComponent {
         int textY = bounds().centerY() - UiText.height(context) / 2;
         if(context.theme().skin().pixelated())color=context.theme().skin().buttonText(context.theme(),isEnabled(),selected);
         UiPaint.text(context,UiText.ellipsize(context.font(),label,Math.max(0,(int)((bounds().right()-textX-HORIZONTAL_PADDING)/context.theme().tokens().typography().bodyScale()))),textX,textY,color,UiTextStyle.BODY);
-        if (hovered) ItemRenderer.renderTooltip(context, stack);
     }
 
     @Override
@@ -107,5 +106,10 @@ public final class ItemCard extends UiComponent {
     @Override
     public boolean isFocusable() {
         return true;
+    }
+
+    @Override
+    public ItemStack itemTooltipAt(double mouseX, double mouseY) {
+        return isEnabled() && bounds().contains(mouseX, mouseY) ? stack : ItemStack.EMPTY;
     }
 }

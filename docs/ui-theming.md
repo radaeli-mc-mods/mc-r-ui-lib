@@ -111,4 +111,4 @@ Surface paint is delegated through `UiSkin`, with `UiSkinMetrics` and `UiVisualS
 
 Use the game's Font and ItemPreview; do not copy a font atlas or item texture into your mod to reproduce Workshop. Item colors, color swatches and mathematical chart values remain unchanged by the theme.
 
-In the Style dialog, Panel padding reserves its frame and ProgressBar can hide its value label for thin tracks. Bounded Stepper arrows show independent availability; canStep(direction) reports it without executing the callback. Icon button names feed help text; this does not add full Minecraft narrator integration.
+In the Style dialog, Panel padding reserves its frame and ProgressBar can hide its value label for thin tracks. Bounded Stepper arrows show independent availability; canStep(direction) reports it without executing the callback. At its natural size a Workshop Stepper fits its label, both 18 px arrows and its value, and is as tall as a button. Icon button names feed help text; this does not add full Minecraft narrator integration.

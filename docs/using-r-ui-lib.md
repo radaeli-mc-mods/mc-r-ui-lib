@@ -213,3 +213,11 @@ for Forge dependencies, separate runs, and parity validation.
 The release workflow attaches both to the GitHub release when a version tag
 is created. To distribute through a public Maven repository, configure the
 endpoint described above.
+
+## Tooltips
+
+Only one tooltip shows at a time. A tooltip set with `tooltip(...)` wins; otherwise item
+components (`ItemCard`, `ItemSlot`, `InventoryGrid`, `ItemPreview`) show the vanilla tooltip of
+the item under the pointer. Custom components can do the same by overriding
+`itemTooltipAt(mouseX, mouseY)`. The focused control's tooltip appears only while the player
+navigates with the keyboard, so a clicked button does not keep its tooltip on screen.

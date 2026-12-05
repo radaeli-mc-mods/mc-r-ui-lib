@@ -523,6 +523,7 @@ public final class UiPlaygroundScreen extends UiScreen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        markPointerInput();
         if(openSelect()!=null)return super.mouseClicked(mouseX,mouseY,button);
         if (modal() != null) return super.mouseClicked(mouseX, mouseY, button);
         if (handleToastClick(mouseX, mouseY, button)) {
@@ -695,6 +696,7 @@ public final class UiPlaygroundScreen extends UiScreen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        markKeyboardInput();
         if (modal() != null) return super.keyPressed(keyCode, scanCode, modifiers);
         if (previewMode) {
             if (keyCode == GLFW.GLFW_KEY_TAB) {
