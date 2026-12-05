@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.12.0] - 2026-12-05
+
+### Added
+
+- Added a way for custom components to show the vanilla tooltip of the item under the pointer.
+
+### Fixed
+
+- Fixed tooltips of clicked controls staying on screen after the pointer left them; focus tooltips now follow keyboard navigation only.
+- Fixed item cards, item slots and inventory grids showing the item tooltip and their own tooltip at the same time.
+- Fixed Workshop steppers hiding their value at their natural size.
+
 ## [0.11.0] - 2026-11-27
 
 ### Added

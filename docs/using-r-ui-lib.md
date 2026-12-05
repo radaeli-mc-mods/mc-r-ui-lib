@@ -219,5 +219,5 @@ endpoint described above.
 Only one tooltip shows at a time. A tooltip set with `tooltip(...)` wins; otherwise item
 components (`ItemCard`, `ItemSlot`, `InventoryGrid`, `ItemPreview`) show the vanilla tooltip of
 the item under the pointer. Custom components can do the same by overriding
-`itemTooltipAt(mouseX, mouseY)`. The focused control's tooltip appears only while the player
+`itemTooltipAt(mouseX, mouseY)` (since 0.12.0). The focused control's tooltip appears only while the player
 navigates with the keyboard, so a clicked button does not keep its tooltip on screen.
