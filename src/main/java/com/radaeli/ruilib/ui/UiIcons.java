@@ -21,7 +21,10 @@ HISTORY("0111100","1100010","1001001","1001101","1000001","0100010","0011100"),
 SETTINGS("0010100","0111110","1100011","0101010","1100011","0111110","0010100"),
 SEARCH("0111000","1000100","1000100","0111000","0000100","0000010","0000001"),
 LOCK_CLOSED("01110","01010","01010","11111","11011","11011","11111"),
-LOCK_OPEN("00111","00101","00100","11111","11011","11011","11111");
+LOCK_OPEN("00111","00101","00100","11111","11011","11011","11111"),
+HOME("0001000","0011100","0111110","1111111","0111110","0110110","0110110"),
+REFRESH("0111100","1000111","1000010","1000000","1000001","0100010","0011100"),
+TRANSFER("0000010","1111111","0000010","0000000","0100000","1111111","0100000");
  private final String[] pixels;UiIcons(String... pixels){this.pixels=pixels;}
  public int width(Font f,UiTheme t){return pixels[0].length();}public int height(Font f,UiTheme t){return pixels.length;}
  public void render(UiContext c,int x,int y,int color){for(int row=0;row<pixels.length;row++)for(int col=0;col<pixels[row].length();col++)if(pixels[row].charAt(col)=='1')UiPaint.rect(c,new Bounds(x+col,y+row,1,1),color);}

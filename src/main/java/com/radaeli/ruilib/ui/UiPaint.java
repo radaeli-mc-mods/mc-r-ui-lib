@@ -116,6 +116,31 @@ public final class UiPaint {
         roundedOutline(context, bounds, context.theme().palette().border(), radius);
     }
 
+    /** Paints a colored stripe along one inner edge, clipped cleanly to the rounded corner profile. */
+    public static void accentStripe(UiContext context, Bounds bounds, AccentEdge edge,
+                                    int color, int thickness, int radius) {
+        if (edge == null || edge == AccentEdge.NONE || thickness <= 0
+                || bounds.width() <= 2 || bounds.height() <= 2) {
+            return;
+        }
+        int clamped = Math.min(Math.max(0, radius), Math.min(bounds.width(), bounds.height()) / 2);
+        Bounds inner = new Bounds(bounds.x() + 1, bounds.y() + 1,
+                bounds.width() - 2, bounds.height() - 2);
+        int innerRadius = Math.max(0, clamped - 1);
+        int startRow = edge == AccentEdge.BOTTOM ? Math.max(0, inner.height() - thickness) : 0;
+        int endRow = edge == AccentEdge.TOP ? Math.min(thickness, inner.height()) : inner.height();
+        int stripeRight = edge == AccentEdge.LEFT ? Math.min(inner.right(), inner.x() + thickness) : inner.right();
+        int stripeLeft = edge == AccentEdge.RIGHT ? Math.max(inner.x(), inner.right() - thickness) : inner.x();
+        for (int row = startRow; row < endRow; row++) {
+            int inset = cornerInset(row, inner.height(), innerRadius);
+            int left = Math.max(stripeLeft, inner.x() + inset);
+            int right = Math.min(stripeRight, inner.right() - inset);
+            if (right > left) {
+                rect(context, new Bounds(left, inner.y() + row, right - left, 1), color);
+            }
+        }
+    }
+
     public static void card(UiContext context, Bounds bounds) {
         if(context.theme().skin().surface(context,bounds,SurfaceVariant.RAISED,context.theme().palette().card()))return;
         int radius = context.theme().tokens().radii().medium();
@@ -129,6 +154,7 @@ public final class UiPaint {
     }
 
     public static void card(UiContext context, Bounds bounds, double hover, double selected, double focused) {
+        if (context.theme().skin().card(context, bounds, new UiVisualState(true, hover, 0, selected, focused))) return;
         if(context.theme().skin().pixelated()) {
             context.theme().skin().button(context,bounds,new UiVisualState(true,hover,0,selected,focused)); return;
         }
@@ -151,13 +177,69 @@ public final class UiPaint {
 
     public static void button(UiContext context, Bounds bounds, double hover, double pressed,
                               boolean enabled, double focused) {
-        if(context.theme().skin().button(context,bounds,new UiVisualState(enabled,hover,pressed,0,focused)))return;
+        button(context, bounds, hover, pressed, enabled, focused, ButtonVariant.DEFAULT);
+    }
+
+    /** Paints a button using the specified {@link ButtonVariant}. */
+    public static void button(UiContext context, Bounds bounds, double hover, double pressed,
+                              boolean enabled, double focused, ButtonVariant variant) {
+        ButtonVariant effective = variant == null ? ButtonVariant.DEFAULT : variant;
+        if (context.theme().skin().button(context, bounds,
+                new UiVisualState(enabled, hover, pressed, 0, focused), effective)) {
+            return;
+        }
         UiPalette palette = context.theme().palette();
+        int radius = context.theme().tokens().radii().small();
+        switch (effective) {
+            case DEFAULT -> buttonFallback(context, bounds, hover, pressed, enabled, focused, palette, radius);
+            case PRIMARY -> solidButton(context, bounds, hover, pressed, enabled, focused,
+                    palette.accent(), palette.focus(), palette, radius);
+            case SUCCESS -> solidButton(context, bounds, hover, pressed, enabled, focused,
+                    palette.success(), palette.text(), palette, radius);
+            case DANGER -> {
+                double alpha = 0.16 + hover * 0.10 + pressed * (0.20 - hover * 0.10);
+                int fill = !enabled ? palette.disabled() : withAlpha(palette.error(), alpha);
+                int border = enabled ? mixColor(palette.error(), palette.focus(), focused) : palette.border();
+                roundedRect(context, bounds, fill, radius);
+                roundedOutline(context, bounds, border, radius);
+            }
+            case GHOST -> {
+                if (enabled) {
+                    double alpha = hover * 0.08 + pressed * (0.14 - hover * 0.08);
+                    if (alpha > 0) {
+                        roundedRect(context, bounds, withAlpha(palette.text(), alpha), radius);
+                    }
+                    if (focused > 0) {
+                        roundedOutline(context, bounds, withAlpha(palette.focus(), focused), radius);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void buttonFallback(UiContext context, Bounds bounds, double hover, double pressed,
+                                       boolean enabled, double focused, UiPalette palette, int radius) {
         int fill = !enabled ? palette.disabled()
                 : mixColor(mixColor(palette.button(), palette.buttonHover(), hover), palette.buttonPressed(), pressed);
-        int radius = context.theme().tokens().radii().small();
         roundedRect(context, bounds, fill, radius);
         roundedOutline(context, bounds, mixColor(palette.border(), palette.focus(), focused), radius);
+    }
+
+    private static void solidButton(UiContext context, Bounds bounds, double hover, double pressed,
+                                    boolean enabled, double focused, int baseColor, int hoverTarget,
+                                    UiPalette palette, int radius) {
+        int fill = !enabled ? palette.disabled()
+                : mixColor(mixColor(baseColor, hoverTarget, hover * 0.2), palette.panel(), pressed * 0.25);
+        int border = enabled ? mixColor(baseColor, palette.focus(), focused) : palette.border();
+        roundedRect(context, bounds, fill, radius);
+        roundedOutline(context, bounds, border, radius);
+    }
+
+    /** Paints a pill-shaped badge with a translucent fill and subtle outline derived from {@code color}. */
+    public static void badge(UiContext context, Bounds bounds, int color) {
+        int radius = context.theme().tokens().radii().pill();
+        roundedRect(context, bounds, withAlpha(color, 0.16), radius);
+        roundedOutline(context, bounds, withAlpha(color, 0.55), radius);
     }
 
     public static void toggle(UiContext context, Bounds bounds, boolean selected, boolean hovered,
@@ -253,6 +335,7 @@ public final class UiPaint {
     /** Paints one segment of a tab strip, rounding only the exposed outer corners. */
     public static void tab(UiContext context, Bounds bounds, double selected, double focused,
                            boolean roundLeft, boolean roundRight) {
+        if(context.theme().skin().tab(context,bounds,new UiVisualState(true,0,0,selected,focused),roundLeft,roundRight))return;
         if(context.theme().skin().button(context,bounds,new UiVisualState(true,0,0,selected,focused)))return;
         UiPalette palette = context.theme().palette();
         int radius = context.theme().tokens().radii().small();

@@ -36,5 +36,6 @@ processResources {
     filesMatching(['META-INF/neoforge.mods.toml', 'pack.mcmeta']) { expand(properties) }
 }
 
-// Compile documented UI examples against the same Minecraft API as main sources.
+// Compile and run unit tests against the same Minecraft API as main sources.
 sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
+sourceSets.test.runtimeClasspath += sourceSets.main.compileClasspath

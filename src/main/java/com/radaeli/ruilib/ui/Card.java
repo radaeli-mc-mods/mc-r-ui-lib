@@ -3,11 +3,16 @@ package com.radaeli.ruilib.ui;
 import net.minecraft.client.gui.Font;
 import net.minecraft.network.chat.Component;
 
+import java.util.Objects;
+
 /** Framed content group with an optional title and selectable/hover presentation states. */
 public final class Card extends UiFrame {
     private final Component title;
     private boolean hoverEnabled = true;
     private boolean selected;
+    private AccentEdge accentEdge = AccentEdge.NONE;
+    private int accentColor;
+    private int accentThickness = 2;
 
     public Card(UiComponent content) {
         this(null, content, null);
@@ -37,6 +42,24 @@ public final class Card extends UiFrame {
         return this;
     }
 
+    /** Configures an optional inner-edge accent stripe using the default 2px thickness. */
+    public Card setAccentStripe(AccentEdge edge, int color) {
+        return setAccentStripe(edge, color, 2);
+    }
+
+    /** Configures an optional inner-edge accent stripe with explicit thickness. */
+    public Card setAccentStripe(AccentEdge edge, int color, int thickness) {
+        if (thickness < 0) throw new IllegalArgumentException("thickness must not be negative");
+        this.accentEdge = Objects.requireNonNull(edge, "edge");
+        this.accentColor = color;
+        this.accentThickness = thickness;
+        return this;
+    }
+
+    public AccentEdge accentEdge() { return accentEdge; }
+    public int accentColor() { return accentColor; }
+    public int accentThickness() { return accentThickness; }
+
     @Override
     protected int contentTopOffset(Font font, UiTheme theme) {
         return title == null ? 0 : UiText.height(font, theme, UiTextStyle.HEADING) + theme.tokens().smallGap();
@@ -57,6 +80,8 @@ public final class Card extends UiFrame {
         UiPaint.card(context, bounds(), animate(context, "hover", hovered ? 1 : 0),
                 animate(context, "selected", selected ? 1 : 0),
                 animate(context, "focus", isFocused() ? 1 : 0));
+        UiPaint.accentStripe(context, bounds(), accentEdge, accentColor, accentThickness,
+                context.theme().tokens().radii().medium());
         Insets padding = padding(context.theme());
         if (title != null) {
             if(context.theme().skin().pixelated())context.theme().skin().surface(context,

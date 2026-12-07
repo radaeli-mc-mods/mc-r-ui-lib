@@ -10,19 +10,43 @@ public final class Button extends UiComponent {
     private Component label;
     private final Runnable action;
     private boolean pressed;
+    private ButtonVariant variant = ButtonVariant.DEFAULT;
+    private UiIcon icon;
 
     public Button(Component label, Runnable action) {
         this.label = Objects.requireNonNull(label, "label");
         this.action = Objects.requireNonNull(action, "action");
     }
 
+    /** Sets the semantic emphasis variant used to style this button. */
+    public Button setVariant(ButtonVariant variant) {
+        this.variant = Objects.requireNonNull(variant, "variant");
+        return this;
+    }
+
+    public ButtonVariant variant() {
+        return variant;
+    }
+
+    /** Sets an optional leading icon rendered 4px left of the label; pass {@code null} to clear it. */
+    public Button setIcon(UiIcon icon) {
+        this.icon = icon;
+        return this;
+    }
+
+    public UiIcon icon() {
+        return icon;
+    }
+
     @Override
     protected UiSize measureIntrinsic(Font font, UiTheme theme, int maxWidth, int maxHeight) {
         Insets padding = theme.tokens().buttonPadding();
+        int iconWidth = icon == null ? 0 : icon.width(font, theme) + 4;
+        int iconHeight = icon == null ? 0 : icon.height(font, theme);
         int width = Math.max(theme.tokens().buttonMinimumWidth(),
-                UiText.width(font, label, theme) + padding.left() + padding.right());
+                iconWidth + UiText.width(font, label, theme) + padding.left() + padding.right());
         int height = Math.max(theme.tokens().buttonMinimumHeight(),
-                UiText.height(font, theme) + padding.top() + padding.bottom());
+                Math.max(UiText.height(font, theme), iconHeight) + padding.top() + padding.bottom());
         return new UiSize(width, height).constrain(maxWidth, maxHeight);
     }
 
@@ -31,11 +55,36 @@ public final class Button extends UiComponent {
         boolean hovered = isEnabled() && bounds().contains(context.mouseX(), context.mouseY());
         UiPaint.button(context, bounds(), animate(context, "hover", hovered ? 1 : 0),
                 animate(context, "press", pressed ? 1 : 0), isEnabled(),
-                animate(context, "focus", isFocused() ? 1 : 0));
-        int color = isEnabled() ? context.theme().palette().text() : context.theme().palette().mutedText();
-        int offset=context.theme().skin().pixelated()&&pressed&&isEnabled()?1:0;
-        UiPaint.controlLabel(context,label,bounds(),offset,
-            context.theme().skin().buttonText(context.theme(),isEnabled(),false));
+                animate(context, "focus", isFocused() ? 1 : 0), variant);
+        int textColor = context.theme().skin().buttonText(context.theme(), isEnabled(), false, variant);
+        int offset = context.theme().skin().pixelated() && pressed && isEnabled() ? 1 : 0;
+        if (icon == null) {
+            UiPaint.controlLabel(context, label, bounds(), offset, textColor);
+            return;
+        }
+        int iconWidth = icon.width(context.font(), context.theme());
+        int iconHeight = icon.height(context.font(), context.theme());
+        int labelHeight = UiText.height(context);
+        if (!context.theme().skin().pixelated()) {
+            int labelWidth = UiText.width(context.font(), label, context.theme());
+            int startX = bounds().centerX() - (iconWidth + 4 + labelWidth) / 2 + offset;
+            icon.render(context, startX, bounds().centerY() - iconHeight / 2 + offset, textColor);
+            UiPaint.text(context, label, startX + iconWidth + 4,
+                    bounds().centerY() - labelHeight / 2 + offset, textColor);
+            return;
+        }
+        if (bounds().width() < 5 || bounds().height() < 5) return;
+        var shown = UiText.ellipsize(context.font(), label, Math.max(0, bounds().width() - 8 - iconWidth - 4));
+        int shownWidth = context.font().width(shown);
+        int startX = bounds().centerX() - (iconWidth + 4 + shownWidth) / 2 + offset;
+        context.graphics().enableScissor(bounds().x() + 2, bounds().y() + 2, bounds().right() - 2, bounds().bottom() - 2);
+        try {
+            icon.render(context, startX, bounds().centerY() - iconHeight / 2 + offset, textColor);
+            UiPaint.text(context, shown, startX + iconWidth + 4,
+                    bounds().centerY() - labelHeight / 2 + offset, textColor, UiTextStyle.BODY);
+        } finally {
+            context.graphics().disableScissor();
+        }
     }
 
     @Override
