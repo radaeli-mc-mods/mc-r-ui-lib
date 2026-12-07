@@ -62,7 +62,7 @@ public final class Tabs extends UiContainer {
         if(placement!=Placement.TOP){UiSize child=tabs.isEmpty()?UiSize.ZERO:tabs.get(selectedIndex).content().measure(font,theme,Math.max(0,maxWidth-28),maxHeight);return new UiSize(child.width()+28,Math.max(child.height(),tabs.size()*26)).constrain(maxWidth,maxHeight);}
         int stripWidth = 0;
         int stripHeight = Math.max(UiText.height(font, theme) + 8, 16);
-        for (Tab tab : tabs) stripWidth += UiText.width(font, tab.title(), theme) + 16;
+        for (Tab tab : tabs) stripWidth += tabWidth(font, theme, tab);
         UiSize contentSize = tabs.isEmpty() ? UiSize.ZERO
                 : tabs.get(selectedIndex).content().measure(font, theme, maxWidth, Math.max(0, maxHeight - stripHeight));
         return new UiSize(Math.max(stripWidth, contentSize.width()), stripHeight + contentSize.height())
@@ -88,7 +88,7 @@ public final class Tabs extends UiContainer {
         }
         stripHeight = Math.min(bounds().height(), Math.max(UiText.height(font, theme) + 8, 16));
         tabWidths = new int[tabs.size()];
-        for (int i = 0; i < tabs.size(); i++) tabWidths[i] = UiText.width(font, tabs.get(i).title(), theme) + 16;
+        for (int i = 0; i < tabs.size(); i++) tabWidths[i] = tabWidth(font, theme, tabs.get(i));
         UiComponent active = tabs.get(selectedIndex).content();
         active.layout(font, theme, new Bounds(bounds().x(), bounds().y() + stripHeight,
                 bounds().width(), Math.max(0, bounds().height() - stripHeight)));
@@ -126,9 +126,22 @@ public final class Tabs extends UiContainer {
                     selected && isFocused() ? 1 : 0);
             UiPaint.tab(context, tabBounds, selectedProgress, focusProgress, i == 0,
                     i == tabs.size() - 1 || x + width >= bounds().right());
-            UiPaint.textCentered(context, title, tabBounds.centerX(),
-                    tabBounds.centerY() - UiText.height(context) / 2,
-                    context.theme().skin().pixelated()?context.theme().skin().buttonText(context.theme(),isEnabled(),selected):UiPaint.mixColor(context.theme().palette().mutedText(), context.theme().palette().text(), selectedProgress));
+            int textColor = context.theme().skin().pixelated()
+                    ? context.theme().skin().buttonText(context.theme(), isEnabled(), selected)
+                    : UiPaint.mixColor(context.theme().palette().mutedText(), context.theme().palette().accent(), selectedProgress);
+            UiIcon icon = tabs.get(i).icon();
+            if (icon == null) {
+                UiPaint.textCentered(context, title, tabBounds.centerX(),
+                        tabBounds.centerY() - UiText.height(context) / 2, textColor);
+            } else {
+                int iconWidth = icon.width(context.font(), context.theme());
+                int iconHeight = icon.height(context.font(), context.theme());
+                int titleWidth = UiText.width(context.font(), title, context.theme());
+                int startX = tabBounds.centerX() - (iconWidth + 4 + titleWidth) / 2;
+                icon.render(context, startX, tabBounds.centerY() - iconHeight / 2, textColor);
+                UiPaint.text(context, title, startX + iconWidth + 4,
+                        tabBounds.centerY() - UiText.height(context) / 2, textColor);
+            }
             x += width;
         }
         tabs.get(selectedIndex).content().render(context);
@@ -158,6 +171,11 @@ public final class Tabs extends UiContainer {
             x += width;
         }
         return true;
+    }
+
+    private static int tabWidth(Font font, UiTheme theme, Tab tab) {
+        int iconWidth = tab.icon() == null ? 0 : tab.icon().width(font, theme) + 4;
+        return iconWidth + UiText.width(font, tab.title(), theme) + 16;
     }
 
     private int tabStripOffset() {
