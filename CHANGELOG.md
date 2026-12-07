@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.13.0] - 2026-12-07
+
+### Added
+
+- Added semantic button emphasis variants (`DEFAULT`, `PRIMARY`, `SUCCESS`, `DANGER`, and `GHOST`) and optional leading icons for buttons.
+- Added a compact `Badge` status pill component with translucent semantic tinting and configurable text style.
+- Added inner-edge accent stripes (`AccentEdge`) for panels and cards, clipped cleanly to rounded corners.
+- Added leading icon rendering and sizing for top-strip tabs.
+- Added built-in `HOME`, `REFRESH`, and `TRANSFER` pixel icons.
+- Added an `accentText` palette role (with source-compatible constructor defaults) across the Workshop, Dark, and Light themes, plus optional `UiSkin` painter hooks for variant-aware buttons, cards, and tab segments.
+
+### Changed
+
+- Changed selected button text and active top-strip tab labels in non-pixelated themes to use the theme's accent contrast colors (`accentText` and `accent`).
+
 ## [0.12.0] - 2026-12-05
 
 ### Added
