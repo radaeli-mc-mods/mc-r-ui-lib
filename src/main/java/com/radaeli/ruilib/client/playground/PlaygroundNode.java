@@ -29,6 +29,10 @@ final class PlaygroundNode {
     int itemCount = 1;
     String itemId = "minecraft:diamond";
     String itemSlotBackground = "theme";
+    /** Second item of a Create frequency pair ("frequencyslots"); itemId holds the first. */
+    String secondItemId = "";
+    /** Create frequency pair orientation: second slot below the first instead of beside it. */
+    boolean vertical;
     double minimum;
     double maximum = 100;
     double value = 50;
@@ -141,6 +145,14 @@ final class PlaygroundNode {
                 node.itemCount = 1;
                 node.width = 24;
                 node.height = 24;
+            }
+            case "frequencyslots" -> {
+                node.text = "";
+                node.itemId = "";
+                node.secondItemId = "";
+                node.width = 38;
+                node.height = 18;
+                node.gap = 2;
             }
             case "itemgrid", "grid" -> {
                 node.text = type.equals("grid") ? "Grid" : "ItemGrid";

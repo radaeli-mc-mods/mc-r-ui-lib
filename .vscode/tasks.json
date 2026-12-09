@@ -127,6 +127,58 @@
         "cwd": "${workspaceFolder}"
       },
       "type": "process",
+      "label": "R-Ui Lib: Run Forge Client with Create",
+      "problemMatcher": "$gradle",
+      "group": "test",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}\\scripts\\dev.ps1",
+        "-Task",
+        ":forge:runClient",
+        "-WithCreate",
+        "-WithJei"
+      ],
+      "presentation": {
+        "clear": true,
+        "panel": "dedicated",
+        "reveal": "always"
+      }
+    },
+    {
+      "command": "powershell.exe",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "type": "process",
+      "label": "R-Ui Lib: Run NeoForge Client with Create",
+      "problemMatcher": "$gradle",
+      "group": "test",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}\\scripts\\dev.ps1",
+        "-Task",
+        ":neoforge:runClient",
+        "-WithCreate",
+        "-WithJei"
+      ],
+      "presentation": {
+        "clear": true,
+        "panel": "dedicated",
+        "reveal": "always"
+      }
+    },
+    {
+      "command": "powershell.exe",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "type": "process",
       "label": "R-Ui Lib: Validate Forge",
       "problemMatcher": "$gradle",
       "group": "test",

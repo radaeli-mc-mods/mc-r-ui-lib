@@ -107,6 +107,7 @@ final class PlaygroundComponentFactory {
             case "curvechart" -> createCurveChart(node, onButtonClick);
             case "itemcard" -> createItemCard(node, onButtonClick);
             case "itemslot" -> createItemSlot(node, onButtonClick);
+            case "frequencyslots" -> createFrequencySlots(node, onButtonClick);
             case "spacer" -> node.flexible ? Spacer.flex() : Spacer.fixed(node.width, node.height);
             case "row" -> new Row(node.gap, safeAlignment(node.horizontalAlignment),
                     safeAlignment(node.verticalAlignment));
@@ -223,6 +224,30 @@ final class PlaygroundComponentFactory {
             node.itemId = next.isEmpty() ? "" : BuiltInRegistries.ITEM.getKey(next.getItem()).toString();
             onChanged.accept(node);
         });
+    }
+
+    /** Create-only. Without Create a saved layout still opens, with a placeholder in its place. */
+    private static UiComponent createFrequencySlots(PlaygroundNode node, Consumer<PlaygroundNode> onChanged) {
+        if (!com.radaeli.ruilib.compat.create.RedstoneLinkFrequencySlots.isAvailable()) {
+            return new Label(Component.literal("Requires Create"));
+        }
+        var pair = new com.radaeli.ruilib.compat.create.RedstoneLinkFrequencySlots(
+                ghostStack(node.itemId), ghostStack(node.secondItemId))
+                .setOrientation(node.vertical
+                        ? com.radaeli.ruilib.compat.create.RedstoneLinkFrequencySlots.Orientation.VERTICAL
+                        : com.radaeli.ruilib.compat.create.RedstoneLinkFrequencySlots.Orientation.HORIZONTAL)
+                .setGap(Math.min(64, node.gap));
+        return pair.setOnFrequencyChanged((first, second) -> {
+            node.itemId = first.isEmpty() ? "" : BuiltInRegistries.ITEM.getKey(first.getItem()).toString();
+            node.secondItemId = second.isEmpty() ? "" : BuiltInRegistries.ITEM.getKey(second.getItem()).toString();
+            onChanged.accept(node);
+        });
+    }
+
+    private static ItemStack ghostStack(String itemId) {
+        if (itemId == null || itemId.isBlank()) return ItemStack.EMPTY;
+        return new ItemStack(resolveItem(itemId)
+                .orElseThrow(() -> new IllegalArgumentException("Unknown item: " + itemId)));
     }
 
     static UiColor parseItemSlotBackground(String value) {
