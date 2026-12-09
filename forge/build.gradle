@@ -13,8 +13,14 @@ minecraft {
     copyIdeResources = true
     runs {
         client {
-            workingDirectory project.file(project.hasProperty('uiValidation') ? 'runs/validation' : 'runs/client')
+            workingDirectory project.file(project.hasProperty('uiValidation') ? 'runs/validation'
+                    : project.hasProperty('withCreate') ? 'runs/create' : 'runs/client')
             mods { "${mod_id}" { source sourceSets.main } }
+            if (project.hasProperty('withCreate')) {
+                // Create's mixins ship SRG refmaps; remap them for the official-mapped dev runtime.
+                property 'mixin.env.remapRefMap', 'true'
+                property 'mixin.env.refMapRemappingFile', "${projectDir}/build/createSrgToMcp/output.srg"
+            }
             if (project.hasProperty('uiValidation')) property 'r_ui_lib.validate', 'true'
             if (project.hasProperty('withJei')) property 'r_ui_lib.validateJei', 'true'
         }
@@ -29,6 +35,27 @@ dependencies {
     minecraft "net.minecraftforge:forge:${forge_minecraft_version}-${forge_version}"
     compileOnly "mezz.jei:jei-${forge_minecraft_version}-common-api:${forge_jei_version}"
     if (project.hasProperty('withJei')) runtimeOnly fg.deobf("mezz.jei:jei-${forge_minecraft_version}-forge:${forge_jei_version}")
+    if (project.hasProperty('withCreate')) {
+        runtimeOnly fg.deobf("com.simibubi.create:create-${forge_minecraft_version}:${forge_create_version}:slim") { transitive = false }
+        runtimeOnly fg.deobf("net.createmod.ponder:Ponder-Forge-${forge_minecraft_version}:${forge_create_ponder_version}") { transitive = false }
+        runtimeOnly fg.deobf("dev.engine-room.flywheel:flywheel-forge-${forge_minecraft_version}:${forge_create_flywheel_version}") { transitive = false }
+        runtimeOnly fg.deobf("com.tterrag.registrate:Registrate:${forge_create_registrate_version}") { transitive = false }
+        runtimeOnly "io.github.llamalad7:mixinextras-forge:${forge_create_mixinextras_version}"
+    }
+}
+if (project.hasProperty('withCreate')) {
+    repositories {
+        // Scoped to their groups: these hosts can answer 502 for artifacts they do not have.
+        maven {
+            url = 'https://maven.createmod.net' // Create, Ponder, Flywheel
+            content { includeGroup 'com.simibubi.create'; includeGroup 'net.createmod.ponder'; includeGroup 'dev.engine-room.flywheel' }
+        }
+        maven {
+            url = 'https://maven.ithundxr.dev/mirror' // Registrate
+            content { includeGroup 'com.tterrag.registrate' }
+        }
+        mavenCentral { content { includeGroup 'io.github.llamalad7' } } // MixinExtras
+    }
 }
 processResources {
     def properties = [version: "${mod_version}+${forge_minecraft_version}", mod_id: mod_id,

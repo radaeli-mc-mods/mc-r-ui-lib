@@ -181,6 +181,55 @@ the action, index, button, and a defensive copy of the stack; the consumer
 decides how to modify the container and synchronize those operations with the
 server. The grid does not write directly to containers in custom mode.
 
+## Create Redstone Link frequency slots
+
+`RedstoneLinkFrequencySlots` (package `com.radaeli.ruilib.compat.create`) is a
+pair of ghost item slots for choosing a Create Redstone Link frequency. It is
+only available when Create is installed. The library never compiles against
+Create and the class references no Create types, so R-Ui Lib and your mod load
+normally without Create; constructing the component without Create throws an
+`IllegalStateException`. Check `CreateCompat.isLoaded()` (or
+`RedstoneLinkFrequencySlots.isAvailable()`) before building it:
+
+```java
+import com.radaeli.ruilib.compat.create.CreateCompat;
+import com.radaeli.ruilib.compat.create.RedstoneLinkFrequencySlots;
+
+if (CreateCompat.isLoaded()) {
+    RedstoneLinkFrequencySlots frequency = new RedstoneLinkFrequencySlots(firstItem, secondItem)
+            .setOrientation(RedstoneLinkFrequencySlots.Orientation.HORIZONTAL) // default
+            .setGap(2) // default, 0 to 64 px
+            .setOnFrequencyChanged((first, second) -> sendFrequencyToServer(first, second));
+    content.add(frequency);
+}
+```
+
+The pair always renders two square slots (18 px by default, `setSlotSize(16..64)`).
+The first slot has a red background and the second a blue one, matching Create's
+frequency colors; change them with `setFirstBackgroundColor(...)` and
+`setSecondBackgroundColor(...)`. `VERTICAL` places the second slot under the first.
+
+Both slots hold visual references only: stacks are copied with a count of one
+and no item leaves an inventory. Inside a `UiScreen` the player can fill them by:
+
+- dragging an item from an `InventoryGrid` picker and releasing it on a slot;
+- clicking an item in the picker, then clicking a slot;
+- shift-clicking an item in the picker, which fills the first slot, then the
+  second (with both set, it alternates). Shift-click only targets the pair when
+  it holds the only enabled `ItemSlot`s on screen; otherwise the click picks the
+  item up as usual;
+- dragging an item from JEI, when JEI is installed.
+
+While a picker item is carried, both slots show a green drop highlight, stronger
+on the slot under the pointer; JEI draws its own green target highlight.
+Right-click, Delete, or Backspace clears a slot. Read the current frequency with
+`firstItem()` and `secondItem()`, replace it with `setFrequency(first, second)`,
+or empty it with `clear()`. The component does not talk to Create: apply the two
+stacks to your block or packet yourself.
+
+To shift-click into your own slot groups, implement `QuickFillTarget` on a
+component that owns `ItemSlot`s.
+
 ## Local Maven or a Maven repository
 
 To consume the library through local Maven on this machine, publish the project

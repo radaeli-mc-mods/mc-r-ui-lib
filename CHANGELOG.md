@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.14.0] - 2026-12-09
+
+### Added
+
+- Added a red and blue Redstone Link frequency slot pair that mods can show when Create is installed, while the library and its mods still load without Create.
+- Added filling the frequency slots by dragging, clicking, or shift-clicking an inventory item, or by dragging an item from JEI, with a green highlight on the target slots.
+- Added a Create example to the development playground, shown only when Create is installed.
+
 ## [0.13.0] - 2026-12-07
 
 ### Added

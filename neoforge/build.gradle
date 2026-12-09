@@ -8,13 +8,26 @@ tasks.withType(JavaCompile).configureEach { options.release = java_version as in
 dependencies {
     compileOnly "mezz.jei:jei-1.21.1-common-api:${jei_version}"
     if (project.hasProperty('withJei')) runtimeOnly "mezz.jei:jei-1.21.1-neoforge:${jei_version}"
+    if (project.hasProperty('withCreate')) {
+        // The full Create jar bundles Ponder, Flywheel and Registrate as jar-in-jar.
+        runtimeOnly("com.simibubi.create:create-${minecraft_version}:${create_version}") { transitive = false }
+    }
+}
+if (project.hasProperty('withCreate')) {
+    repositories {
+        maven {
+            url = 'https://maven.createmod.net' // Create
+            content { includeGroup 'com.simibubi.create' }
+        }
+    }
 }
 neoForge {
     version = neoforge_version
     runs {
         client {
             client()
-            gameDirectory = project.file(project.hasProperty('uiValidation') ? 'runs/validation' : 'runs/client')
+            gameDirectory = project.file(project.hasProperty('uiValidation') ? 'runs/validation'
+                    : project.hasProperty('withCreate') ? 'runs/create' : 'runs/client')
             if (project.hasProperty('uiValidation')) systemProperty 'r_ui_lib.validate', 'true'
             if (project.hasProperty('withJei')) systemProperty 'r_ui_lib.validateJei', 'true'
         }

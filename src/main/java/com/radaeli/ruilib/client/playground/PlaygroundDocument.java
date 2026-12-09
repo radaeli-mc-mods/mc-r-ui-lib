@@ -42,7 +42,7 @@ final class PlaygroundDocument {
                 || node.type.equals("radio") || node.type.equals("radiogroup") || node.type.equals("stepper")
                 || node.type.equals("textfield") || node.type.equals("searchfield")
                 || node.type.equals("slider") || node.type.equals("progressbar")
-                || node.type.equals("radial") || node.type.equals("itemcard") || node.type.equals("itemslot")
+                || node.type.equals("radial") || node.type.equals("itemcard") || node.type.equals("itemslot") || node.type.equals("frequencyslots")
                 || node.type.equals("table") || node.type.equals("curvechart")
                 || node.type.equals("spacer") || node.isContainer())) {
             throw new IllegalArgumentException("Unsupported component type: " + node.type);
@@ -82,6 +82,17 @@ final class PlaygroundDocument {
             }
             if (node.supportsItemCount()) node.itemCount = Math.max(1, Math.min(64, node.itemCount));
             if (node.text == null || node.text.isBlank()) node.text = node.itemId;
+        }
+        if (node.type.equals("frequencyslots")) {
+            if (node.itemId == null) node.itemId = "";
+            if (node.secondItemId == null) node.secondItemId = "";
+            for (String id : new String[]{node.itemId, node.secondItemId}) {
+                if (!id.isBlank() && ResourceLocation.tryParse(id) == null) {
+                    throw new IllegalArgumentException("Frequency item IDs must be empty or valid namespaced IDs");
+                }
+            }
+            if (node.gap > 64) throw new IllegalArgumentException("Frequency slot gap must be 0 to 64");
+            if (node.text == null) node.text = "";
         }
         if (node.type.equals("slider")) {
             Slider slider = new Slider(node.minimum, node.maximum, node.value, node.step, ignored -> { });

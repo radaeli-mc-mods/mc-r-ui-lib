@@ -362,6 +362,11 @@ public class UiScreen extends UiPlatformScreen {
 
         ItemStack selected = grid.itemAt(slotIndex);
         if (selected.isEmpty()) return false;
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && hasShiftDown() && quickFill(selected)) {
+            clearCarriedItem();
+            pressedComponent = null;
+            return true;
+        }
         if (grid == carriedFromGrid && slotIndex == carriedFromSlot && !carriedItem.isEmpty()) {
             clearCarriedItem();
             return true;
@@ -379,6 +384,38 @@ public class UiScreen extends UiPlatformScreen {
         grid.notifyPicked(slotIndex, carriedItem);
         pressedComponent = null;
         return true;
+    }
+
+    /**
+     * Shift-click delivery: fills the single {@link QuickFillTarget} on screen, but only when it owns
+     * every visible enabled ItemSlot. With any other slot around, the click falls back to picking.
+     */
+    private boolean quickFill(ItemStack stack) {
+        UiComponent active = activeRoot();
+        List<QuickFillTarget> targets = new ArrayList<>();
+        List<ItemSlot> slots = new ArrayList<>();
+        active.visitComponents(component -> {
+            if (component instanceof QuickFillTarget target && component.isEnabled()
+                    && component.bounds().width() > 0 && component.bounds().height() > 0) {
+                targets.add(target);
+            }
+            if (component instanceof ItemSlot slot && slot.isEnabled()
+                    && slot.bounds().width() > 0 && slot.bounds().height() > 0) {
+                slots.add(slot);
+            }
+        });
+        if (targets.size() != 1) return false;
+        QuickFillTarget target = targets.get(0);
+        List<ItemSlot> owned = target.quickFillSlots();
+        for (ItemSlot slot : slots) {
+            if (owned.stream().noneMatch(candidate -> candidate == slot)) return false;
+        }
+        return target.quickFill(stack.copy());
+    }
+
+    /** True while an inventory picker stack follows the pointer, waiting to be dropped on an ItemSlot. */
+    public final boolean isCarryingItem() {
+        return !carriedItem.isEmpty();
     }
 
     private void clearCarriedItem() {

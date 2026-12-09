@@ -288,6 +288,17 @@ public final class UiValidation extends UiScreen {
         sides.mouseScrolled(380,362,0,1);check("Front".equals(sides.value()),"option stepper wraps");
                 focusComponent(segments);check(focusedComponent()==segments&&segments.isFocused(),"screen exposes focus for tree replacement");
         focusComponent(card);check(card.isFocused()&&!segments.isFocused(),"screen transfers visible focus to replacement");
+        if(com.radaeli.ruilib.compat.create.CreateCompat.isLoaded()){
+            var pair=new com.radaeli.ruilib.compat.create.RedstoneLinkFrequencySlots();
+            pair.layout(font,theme(),new Bounds(40,40,38,18));
+            var slots=pair.quickFillSlots();
+            check(slots.get(1).bounds().x()==slots.get(0).bounds().right()+2,"frequency pair defaults to horizontal with a 2 px gap");
+            pair.setOrientation(com.radaeli.ruilib.compat.create.RedstoneLinkFrequencySlots.Orientation.VERTICAL).setGap(4);
+            pair.layout(font,theme(),new Bounds(40,40,18,40));
+            check(slots.get(1).bounds().y()==slots.get(0).bounds().bottom()+4,"frequency pair stacks vertically");
+            pair.quickFill(new ItemStack(Items.REDSTONE));pair.quickFill(new ItemStack(Items.LAPIS_LAZULI,5));
+            check(pair.firstItem().is(Items.REDSTONE)&&pair.secondItem().is(Items.LAPIS_LAZULI)&&pair.secondItem().getCount()==1,"frequency quick fill fills first then second as ghosts");
+        }
         for(var layout:UiPlaygroundScreen.builtInLayouts()){
             try(var stream=UiValidation.class.getResourceAsStream("/assets/r_ui_lib/playground/layouts/"+layout.id()+".json")){
                 var document=new GsonBuilder().create().fromJson(new java.io.InputStreamReader(stream,java.nio.charset.StandardCharsets.UTF_8),PlaygroundDocument.class);document.normalize();

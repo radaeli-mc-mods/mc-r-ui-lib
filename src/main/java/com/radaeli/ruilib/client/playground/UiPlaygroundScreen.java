@@ -52,15 +52,16 @@ public final class UiPlaygroundScreen extends UiScreen {
     private static final int PALETTE_BOTTOM_PADDING = 12;
     private static final int PROGRESS_PREVIEW_CYCLE_TICKS = 120;
     private static final String BUILT_IN_LAYOUT_DIRECTORY = "/assets/r_ui_lib/playground/layouts/";
-    private static final List<BuiltInLayout> BUILT_IN_LAYOUTS = List.of(
+    private static final List<BuiltInLayout> BUILT_IN_LAYOUTS = withCreate(List.of(
             new BuiltInLayout("basic", "Basic — Basic components"),
             new BuiltInLayout("input", "Input — Input components"),
             new BuiltInLayout("layout", "Layout — Layout components"),
             new BuiltInLayout("data", "Data — Data components"),
             new BuiltInLayout("status", "Status — Status components"),
             new BuiltInLayout("scroll", "Scroll — Scroll components"),
-            new BuiltInLayout("workshop-showcase", "Workshop — Reference composition"));
-    private static final List<PaletteCategory> PALETTE_CATEGORIES = List.of(
+            new BuiltInLayout("workshop-showcase", "Workshop — Reference composition")),
+            new BuiltInLayout("create", "Create — Redstone Link frequency"));
+    private static final List<PaletteCategory> PALETTE_CATEGORIES = withCreate(List.of(
             new PaletteCategory("Basic", List.of("label", "button", "iconbutton", "toggle", "chip", "radio", "infobox")),
             new PaletteCategory("Input", List.of("select", "textfield", "searchfield", "slider", "stepper", "segmented", "radiogroup", "colorswatch", "colorpicker")),
             new PaletteCategory("Layout", List.of("panel", "card", "divider", "row", "column", "stack",
@@ -68,7 +69,16 @@ public final class UiPlaygroundScreen extends UiScreen {
             new PaletteCategory("Data", List.of("selectablecard", "itemcard", "itemslot", "itemgrid", "table", "tabs", "itempreview",
                     "curvechart", "inventory")),
             new PaletteCategory("Status", List.of("progressbar", "radial", "modal-demo", "toast-demo")),
-            new PaletteCategory("Scroll", List.of("scroll", "clip", "hscroll")));
+            new PaletteCategory("Scroll", List.of("scroll", "clip", "hscroll"))),
+            new PaletteCategory("Create", List.of("frequencyslots")));
+
+    /** Create-only entries exist only when Create is installed; without it the playground never offers them. */
+    private static <T> List<T> withCreate(List<T> entries, T createEntry) {
+        if (!com.radaeli.ruilib.compat.create.CreateCompat.isLoaded()) return entries;
+        List<T> all = new ArrayList<>(entries);
+        all.add(createEntry);
+        return List.copyOf(all);
+    }
 
     private PlaygroundDocument document = PlaygroundDocument.empty("untitled");
     private PlaygroundNode selected;
@@ -592,6 +602,12 @@ public final class UiPlaygroundScreen extends UiScreen {
     private boolean previewMouseClicked(double mouseX, double mouseY, int button) {
         UiComponent target = canvas.hitTest(mouseX, mouseY);
         clearPreviewFocus();
+        // Inventory picker: UiScreen owns carrying, click-then-click, drag-and-drop and shift-click.
+        if (target instanceof com.radaeli.ruilib.ui.InventoryGrid
+                || target instanceof com.radaeli.ruilib.ui.ItemSlot && isCarryingItem()) {
+            pressedPreviewComponent = null;
+            return super.mouseClicked(mouseX, mouseY, button);
+        }
         if (target == null) {
             pressedPreviewComponent = null;
             return true;
@@ -649,6 +665,7 @@ public final class UiPlaygroundScreen extends UiScreen {
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         if (modal() != null) return super.mouseReleased(mouseX, mouseY, button);
+        if (previewMode && isCarryingItem()) return super.mouseReleased(mouseX, mouseY, button);
         if (panningPreview && button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
             panningPreview = false;
             return true;
@@ -865,6 +882,10 @@ public final class UiPlaygroundScreen extends UiScreen {
                         status = "Item selecionado (" + clickCount + "): " + node.itemId;
                         clearPreviewFocus();
                         rebuildCanvas();
+                        refreshInspector();
+                    } else if (node.type.equals("frequencyslots")) {
+                        status = "Frequência: " + (node.itemId.isBlank() ? "-" : node.itemId)
+                                + " + " + (node.secondItemId.isBlank() ? "-" : node.secondItemId);
                         refreshInspector();
                     } else if (node.type.equals("itemslot")) {
                         clickCount++;
@@ -1185,7 +1206,8 @@ public final class UiPlaygroundScreen extends UiScreen {
         boolean itemSlotBackgroundEditable = hasSelection && selected.type.equals("itemslot");
         itemSlotBackgroundField.setEditable(itemSlotBackgroundEditable);
         itemSlotBackgroundField.visible = itemSlotBackgroundEditable && !previewMode;
-        boolean gapEditable = hasSelection && selected.isContainer() && !selected.isAbsolute();
+        boolean gapEditable = hasSelection && (selected.isContainer() && !selected.isAbsolute()
+                || selected.type.equals("frequencyslots"));
         gapField.setEditable(gapEditable);
         gapField.visible = gapEditable && !previewMode;
         boolean positionEditable = hasSelection && selected.parent != null && selected.parent.isAbsolute();
@@ -1208,10 +1230,12 @@ public final class UiPlaygroundScreen extends UiScreen {
                     ? "Format: " + (selected.percentage ? "Percent" : "Value")
                     : selected != null && selected.type.equals("spacer")
                     ? "Flex: " + (selected.flexible ? "Yes" : "No")
+                    : selected != null && selected.type.equals("frequencyslots")
+                    ? "Orientation: " + (selected.vertical ? "Vertical" : "Horizontal")
                     : selectable ? "Selected: " + (selected.selected ? "Yes" : "No")
                     : "Enabled: " + (hasSelection && selected.enabled ? "Yes" : "No")));
             boolean alignedContainer = hasSelection && selected.supportsAlignment();
-            boolean gapContainer = hasSelection && selected.isContainer() && !selected.isAbsolute();
+            boolean gapContainer = gapEditable;
             horizontalAlignmentButton.visible = alignedContainer && !previewMode;
             verticalAlignmentButton.visible = alignedContainer && !previewMode;
             horizontalAlignmentButton.active = alignedContainer && !previewMode;
@@ -1222,7 +1246,8 @@ public final class UiPlaygroundScreen extends UiScreen {
                     || selected.type.equals("iconbutton")
                     || selected.type.equals("slider") || selected.type.equals("progressbar")
                     || selected.usesItemStack()
-                    || selected.type.equals("spacer") || selectable) && !previewMode;
+                    || selected.type.equals("spacer") || selected.type.equals("frequencyslots")
+                    || selectable) && !previewMode;
             enabledButton.active = enabledButton.visible && !previewMode;
         }
         if (previewMode) {
@@ -1365,6 +1390,8 @@ public final class UiPlaygroundScreen extends UiScreen {
             double nextStep = selected.step;
             if (selected.isContainer() && !selected.isAbsolute()) {
                 nextGap = parseBoundedInt(gapField.getValue(), 0, 4096);
+            } else if (selected.type.equals("frequencyslots")) {
+                nextGap = parseBoundedInt(gapField.getValue(), 0, 64);
             }
             if (selected.type.equals("slider") || selected.type.equals("progressbar")) {
                 String[] rangeParts = rangeField.getValue().split(",", -1);
@@ -1471,6 +1498,11 @@ public final class UiPlaygroundScreen extends UiScreen {
             selected.percentage = !selected.percentage;
         } else if (selected.type.equals("spacer")) {
             selected.flexible = !selected.flexible;
+        } else if (selected.type.equals("frequencyslots")) {
+            selected.vertical = !selected.vertical;
+            int width = selected.width;
+            selected.width = selected.height;
+            selected.height = width;
         } else if (selected.type.equals("toggle") || selected.type.equals("chip")
                 || selected.type.equals("radio") || selected.type.equals("card")) {
             selected.selected = !selected.selected;

@@ -34,6 +34,7 @@ R-Ui Lib is a library: it adds no standalone screens, items, or blocks. You see 
 - Show item previews, filter slots, and inventory grids.
 - Pick an item from the inventory and place its reference into a supported filter slot; the original stack stays in the inventory.
 - With **JEI** installed, drag an item from JEI into a supported filter slot.
+- With **Create** installed, mods can show a red and blue slot pair for choosing a Redstone Link frequency.
 
 ### Colors and previews
 
@@ -70,6 +71,7 @@ Install R-Ui Lib alongside a mod that uses it, with matching Minecraft and loade
 - **Minecraft 1.21.1** with **NeoForge 21.1.236** or newer
 - Install R-Ui Lib on the client and server when a mod you use requires it.
 - **JEI is optional:** JEI 15 for Forge, or JEI 19+ for NeoForge. It enables dragging items into supported filter slots.
+- **Create is optional:** Create 6 enables the Redstone Link frequency slots. Everything else works without it.
 
 ---
 

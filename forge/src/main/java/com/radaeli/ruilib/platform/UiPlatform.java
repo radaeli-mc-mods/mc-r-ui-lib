@@ -6,6 +6,11 @@ import net.minecraft.client.gui.components.EditBox;
 
 public final class UiPlatform {
     private UiPlatform() { }
+    /** True when the loader reports the mod as loaded; false before the mod list exists (unit tests). */
+    public static boolean isModLoaded(String modId) {
+        net.minecraftforge.fml.ModList mods = net.minecraftforge.fml.ModList.get();
+        return mods != null && mods.isLoaded(modId);
+    }
     public static void icon(GuiGraphics g, ResourceLocation texture,int x,int y,int u,int v,int w,int h,int tw,int th,int color){
         g.setColor(((color>>16)&255)/255f,((color>>8)&255)/255f,(color&255)/255f,(color>>>24)/255f);
         try { g.blit(texture,x,y,u,v,w,h,tw,th); } finally { g.setColor(1,1,1,1); }

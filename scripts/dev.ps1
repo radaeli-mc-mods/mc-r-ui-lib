@@ -2,6 +2,7 @@ param(
     [string]$Task = 'buildAll',
     [switch]$Validate,
     [switch]$WithJei,
+    [switch]$WithCreate,
     [string]$Java17 = $env:R_UI_JAVA17,
     [string]$Java21 = $env:R_UI_JAVA21,
     [string]$GradleHome = $env:R_UI_GRADLE_HOME
@@ -38,6 +39,7 @@ $env:GRADLE_USER_HOME = $GradleHome
 $gradleArguments = @($Task, '--no-daemon', '--no-parallel', '--console=plain', "-Dorg.gradle.java.installations.paths=$jdk17Path,$jdk21Path")
 if ($Validate) { $gradleArguments += '-PuiValidation' }
 if ($WithJei) { $gradleArguments += '-PwithJei' }
+if ($WithCreate) { $gradleArguments += '-PwithCreate' }
 $runStarted = [DateTime]::UtcNow
 Push-Location $projectRoot
 try {
