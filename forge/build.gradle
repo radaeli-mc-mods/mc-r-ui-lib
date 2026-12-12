@@ -34,6 +34,8 @@ minecraft {
 dependencies {
     minecraft "net.minecraftforge:forge:${forge_minecraft_version}-${forge_version}"
     compileOnly "mezz.jei:jei-${forge_minecraft_version}-common-api:${forge_jei_version}"
+    // The JEI bridge is unit tested, so its interfaces must resolve there too.
+    testImplementation "mezz.jei:jei-${forge_minecraft_version}-common-api:${forge_jei_version}"
     if (project.hasProperty('withJei')) runtimeOnly fg.deobf("mezz.jei:jei-${forge_minecraft_version}-forge:${forge_jei_version}")
     if (project.hasProperty('withCreate')) {
         runtimeOnly fg.deobf("com.simibubi.create:create-${forge_minecraft_version}:${forge_create_version}:slim") { transitive = false }

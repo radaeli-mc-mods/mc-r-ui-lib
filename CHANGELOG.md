@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.14.1] - 2026-12-12
+
+### Fixed
+
+- Fixed JEI not showing on library screens opened directly, and not following a screen whose size or contents changed.
+
 ## [0.14.0] - 2026-12-09
 
 ### Added

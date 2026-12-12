@@ -30,7 +30,7 @@ public final class RUiLibJeiPlugin implements IModPlugin {
 
     @Override
     public void registerGuiHandlers(IGuiHandlerRegistration registration) {
-        registration.addGuiScreenHandler(UiScreen.class, UiJeiProperties::new);
+        registration.addGuiScreenHandler(UiScreen.class, UiJeiProperties::of);
         registration.addGhostIngredientHandler(UiScreen.class, new IGhostIngredientHandler<>() {
             @Override
             public <I> List<Target<I>> getTargetsTyped(UiScreen screen,
