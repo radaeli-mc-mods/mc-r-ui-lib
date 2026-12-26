@@ -43,6 +43,13 @@ public final class Toggle extends UiComponent {
     }
 
     @Override
+    public boolean contentFits(Font font, UiTheme theme) {
+        if (label.getString().isEmpty()) return true;
+        return measureNatural(font, theme, Integer.MAX_VALUE, Integer.MAX_VALUE).width()
+                - theme.tokens().buttonPadding().right() <= bounds().width();
+    }
+
+    @Override
     public void render(UiContext context) {
         boolean hovered = isEnabled() && bounds().contains(context.mouseX(), context.mouseY());
         UiPalette palette = context.theme().palette();

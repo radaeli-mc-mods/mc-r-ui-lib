@@ -57,6 +57,13 @@ public final class SegmentedControl<T> extends UiComponent {
         .constrain(maxWidth, maxHeight);
   }
 
+  @Override
+  public boolean contentFits(Font font, UiTheme theme) {
+    for (int i = 0; i < options.size(); i++)
+      if (UiText.width(font, options.get(i).label(), theme) > cell(i).width() - 4) return false;
+    return true;
+  }
+
   private Bounds cell(int index) {
     int left = bounds().x() + bounds().width() * index / options.size();
     int right = bounds().x() + bounds().width() * (index + 1) / options.size();

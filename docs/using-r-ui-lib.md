@@ -106,6 +106,87 @@ their order. The constructor callback receives lower-value changes;
 Clicking or scrolling selects the nearest handle. While focused, Space switches
 the active handle, and arrows, Home/End, and Page Up/Down adjust its value.
 
+The change callback runs on every pixel of a drag. For work that should wait
+until the player settles, such as sending a packet, use `setOnCommit(value -> ...)`
+(since 0.15.0): it runs when a drag is released and on each key press or wheel notch.
+
+## Screens with real slots
+
+`UiContainerScreen<M>` (since 0.15.0) puts a component tree around a vanilla
+menu. The slots are the menu's own: clicking takes the item out, shift-click,
+the drop key and the hotbar keys work, and JEI sees them. Use it whenever the
+player should move items; `ItemSlot` and `InventoryGrid` only handle references.
+
+```java
+public final class CrateScreen extends UiContainerScreen<CrateMenu> {
+    public CrateScreen(CrateMenu menu, Inventory inventory, Component title) {
+        super(menu, inventory, title, content(), UiTheme.DARK, 176, 166);
+    }
+}
+```
+
+The menu decides the slot positions, relative to the panel. The screen paints a
+themed frame under every active slot (`renderSlotFrame` changes it), so the tree
+only has to leave that room free. `slotBounds(slot)` returns where a slot is on
+screen. Vanilla titles are not drawn; use a `Label`.
+
+The root fills the panel. A screen with plates beside it overrides `layoutRoot`
+and returns their areas from `sideBounds()`, which keeps JEI clear of them and
+stops a click there from throwing the held item. Dialogs, toasts, tooltips,
+focus and text fields work as in `UiScreen`; while a text field has focus, the
+inventory key types a letter instead of closing the screen.
+
+Both screens implement `UiView`, the type to use in code that serves either.
+
+## Dragging between components
+
+A component that implements `DragSource` can be dragged onto any `DropTarget`
+of the same screen (since 0.15.0). A press that does not move stays a click.
+
+```java
+final class BindingRow extends UiComponent implements DragSource, DropTarget {
+    @Override
+    public Object dragPayload(double mouseX, double mouseY) {
+        return binding.isEmpty() ? null : id; // null: nothing to drag here
+    }
+
+    @Override
+    public void renderDragged(UiContext context, double mouseX, double mouseY) {
+        ItemRenderer.render(context, icon, (int) mouseX - 8, (int) mouseY - 8);
+    }
+
+    @Override
+    public void dragMoved(Object payload, boolean over, double mouseX, double mouseY) {
+        highlighted = over && payload != null && !payload.equals(id);
+    }
+
+    @Override
+    public boolean drop(Object payload, double mouseX, double mouseY) {
+        return payload instanceof String other && swap(other, id);
+    }
+}
+```
+
+Escape cancels. A `ScrollView` scrolls while the pointer rests near its top or
+bottom edge, and `Tabs` opens the tab the pointer rests on. The tree may be
+rebuilt during a drag, since the screen keeps the payload; read it with
+`draggedPayload()`.
+
+## Scrolling lists
+
+While its content is taller than the viewport, `ScrollView` keeps the scrollbar
+in a lane of its own, `metrics().scrollbarHitWidth()` wide, in every theme. Rows
+get the remaining width: do not reserve space for the bar yourself.
+
+## Checking a layout
+
+`UiLayoutAudit.audit(view, font, width, height)` (since 0.15.0) returns the
+layout mistakes of an open screen: controls that something else covers, content
+outside the window or its container, and text cut without a tooltip that shows
+it. It scrolls through every `ScrollView` and includes the slots of a
+`UiContainerScreen`. Run it from an automated client run for each screen, window
+size and language. A custom component that cuts text overrides `contentFits`.
+
 ## Ghost item slot
 
 `ItemSlot` renders an `ItemStack` reference for filters and similar uses;
@@ -217,7 +298,8 @@ and no item leaves an inventory. Inside a `UiScreen` the player can fill them by
 - shift-clicking an item in the picker, which fills the first slot, then the
   second (with both set, it alternates). Shift-click only targets the pair when
   it holds the only enabled `ItemSlot`s on screen; otherwise the click picks the
-  item up as usual;
+  item up as usual. A screen with several pairs overrides `quickFillTarget()` to
+  name the one the player selected;
 - dragging an item from JEI, when JEI is installed.
 
 While a picker item is carried, both slots show a green drop highlight, stronger

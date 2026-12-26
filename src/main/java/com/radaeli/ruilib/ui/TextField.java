@@ -114,9 +114,9 @@ public class TextField extends UiComponent {
         pose.translate(-editBox.getX(), -editBox.getY(), 0);
         editBox.renderEditor(context.graphics(), context.frameTimeNanos());
         pose.popPose();
-        if(context.theme().skin().pixelated()&&value().isEmpty()&&!isFocused()&&!hint.getString().isEmpty()){
+        if(value().isEmpty()&&!isFocused()&&!hint.getString().isEmpty()){
             var shown=UiText.ellipsize(context.font(),hint,Math.max(0,(int)(editBox.getWidth()*textScale)));
-            UiPaint.text(context,shown,editBox.getX(),editBox.getY(),WorkshopSkin.INPUT_HINT,UiTextStyle.BODY);
+            UiPaint.text(context,shown,editBox.getX(),editBox.getY(),context.theme().skin().pixelated()?WorkshopSkin.INPUT_HINT:context.theme().palette().mutedText(),UiTextStyle.BODY);
         }
     }
 
@@ -152,6 +152,11 @@ public class TextField extends UiComponent {
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         return isFocused() && isEnabled() && editBox != null && editBox.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean capturesTyping() {
+        return isFocused() && isEnabled();
     }
 
     @Override

@@ -114,14 +114,21 @@ public final class Modal extends UiComponent {
     }
 
     @Override
+    public boolean contentFits(Font font, UiTheme theme) {
+        Insets padding = theme.tokens().panelPadding();
+        return UiText.width(font, title, theme, UiTextStyle.TITLE) <= bounds().width() - padding.left() - padding.right()
+                - (headerAction == null ? 0 : headerAction.bounds().width() + 4);
+    }
+
+    @Override
     public void render(UiContext context) {
         double opacity = animateFrom(context, "modal-opacity", closing ? 0 : 1, closing ? 1 : 0);
         transitionOpacity = opacity;
         if (opacity <= 0) return;
-        // Vanilla items render near z=150. Place the entire modal above background items,
-        // while keeping its own item icons below UiScreen's z=400 select overlay.
+        // Vanilla items render near z=150 and their counts at z=200. Place the entire modal above both,
+        // while keeping its own items below the overlays UiHost draws from z=405 on.
         context.graphics().pose().pushPose();
-        context.graphics().pose().translate(0, 0, 200);
+        context.graphics().pose().translate(0, 0, 201);
         try {
         UiPaint.rect(context, new Bounds(0, 0, context.screenWidth(), context.screenHeight()),
                 UiPaint.withAlpha(context.theme().palette().overlay(), opacity));

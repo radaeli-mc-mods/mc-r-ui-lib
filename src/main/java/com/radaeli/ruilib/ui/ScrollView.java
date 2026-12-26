@@ -2,8 +2,15 @@ package com.radaeli.ruilib.ui;
 
 import net.minecraft.client.gui.Font;
 
-/** Vertically stacks children in a clipped viewport with mouse-wheel scrolling. */
-public final class ScrollView extends UiContainer {
+/**
+ * Vertically stacks children in a clipped viewport with mouse-wheel scrolling. While the content is
+ * taller than the viewport, the scrollbar has a lane of its own on the right: no child is laid out
+ * under it, so the bar never covers a control or takes its clicks.
+ */
+public final class ScrollView extends UiContainer implements DropTarget {
+    /** Distance from the top and bottom edges in which a drag scrolls the content, and its speed at the edge. */
+    private static final int DRAG_EDGE = 16;
+    private static final double DRAG_PIXELS_PER_SECOND = 160;
     private final Integer gapOverride;
     private int scrollOffset;
     private double visualScrollOffset;
@@ -11,6 +18,8 @@ public final class ScrollView extends UiContainer {
     private Font lastFont;
     private UiTheme lastTheme;
     private boolean draggingScrollbar;
+    private long dragScrolledAt;
+    private double dragScrollRest;
     private SurfaceVariant surface=SurfaceVariant.DEFAULT;
     public ScrollView setSurface(SurfaceVariant surface){this.surface=java.util.Objects.requireNonNull(surface);return this;}
 
@@ -36,6 +45,14 @@ public final class ScrollView extends UiContainer {
         relayout();
     }
 
+    /** Scrolls without the animation, for code that needs the final layout right away. */
+    void jumpTo(int offset) {
+        scrollOffset = Math.max(0, Math.min(offset, maxScrollOffset()));
+        visualScrollOffset = scrollOffset;
+        clearAnimation("scroll-offset");
+        relayout();
+    }
+
     public int maxScrollOffset() {
         return Math.max(0, contentHeight - bounds().height());
     }
@@ -58,18 +75,17 @@ public final class ScrollView extends UiContainer {
     protected void layoutChildren(Font font, UiTheme theme) {
         int gap = gap(theme);
         int inset=theme.skin().pixelated()?theme.skin().metrics().frameInset():0;
-        int gutter=theme.skin().pixelated()?theme.skin().metrics().scrollbarHitWidth():0;
-        int available=Math.max(0,bounds().width()-inset*2-gutter);
+        int lane = theme.skin().metrics().scrollbarHitWidth();
+        int full = Math.max(0, bounds().width() - inset * 2);
         lastFont = font;
         lastTheme = theme;
-        contentHeight = 0;
-        UiSize[] sizes = new UiSize[children().size()];
-        for (int i = 0; i < children().size(); i++) {
-            sizes[i] = contentSize(children().get(i), font, theme, available, 8192);
-            contentHeight += sizes[i].height();
+        // The pixelated skin keeps the lane at all times; the others only give up the width when they scroll.
+        int available = theme.skin().pixelated() ? Math.max(0, full - lane) : full;
+        UiSize[] sizes = measureContent(font, theme, gap, inset, available);
+        if (available == full && maxScrollOffset() > 0) {
+            available = Math.max(0, full - lane);
+            sizes = measureContent(font, theme, gap, inset, available);
         }
-        if (sizes.length > 1) contentHeight += gap * (sizes.length - 1);
-        contentHeight+=inset*2;
         scrollOffset = Math.min(scrollOffset, maxScrollOffset());
         if(theme.skin().pixelated())visualScrollOffset=scrollOffset;
 
@@ -84,6 +100,23 @@ public final class ScrollView extends UiContainer {
             child.layout(font, theme, new Bounds(x, y, childWidth, size.height()));
             y += size.height() + gap;
         }
+    }
+
+    /** Measures every child at the given width and updates the content height. */
+    private UiSize[] measureContent(Font font, UiTheme theme, int gap, int inset, int available) {
+        UiSize[] sizes = new UiSize[children().size()];
+        contentHeight = inset * 2 + gap * Math.max(0, sizes.length - 1);
+        for (int i = 0; i < sizes.length; i++) {
+            sizes[i] = contentSize(children().get(i), font, theme, available, 8192);
+            contentHeight += sizes[i].height();
+        }
+        return sizes;
+    }
+
+    /** Left edge of the scrollbar's lane, or the right edge of the viewport while nothing scrolls. */
+    private int laneStart() {
+        UiTheme theme = lastTheme == null ? UiThemes.globalTheme() : lastTheme;
+        return bounds().right() - (maxScrollOffset() > 0 ? theme.skin().metrics().scrollbarHitWidth() : 0);
     }
 
     private static UiSize contentSize(UiComponent child, Font font, UiTheme theme,
@@ -124,7 +157,7 @@ public final class ScrollView extends UiContainer {
             int thumbY = bounds().y() + (travel == 0 ? 0
                     : (int) Math.round(travel * visualScrollOffset / maxScrollOffset()));
             boolean pointerOnScrollbar = bounds().contains(context.mouseX(), context.mouseY())
-                    && context.mouseX() >= bounds().right() - 8;
+                    && context.mouseX() >= laneStart();
             double shown = animate(context, "scrollbar-visible", pointerOnScrollbar || draggingScrollbar ? 1 : 0);
             int thumbColor = UiPaint.withAlpha(context.theme().palette().accent(), 0.35 + shown * 0.65);
             Bounds thumb=new Bounds(trackX-1,thumbY,4,thumbHeight);
@@ -135,7 +168,7 @@ public final class ScrollView extends UiContainer {
     @Override
     public UiComponent hitTest(double mouseX, double mouseY) {
         if (!isEnabled() || !bounds().contains(mouseX, mouseY)) return null;
-        if (maxScrollOffset() > 0 && mouseX >= bounds().right() - 8) return this;
+        if (maxScrollOffset() > 0 && mouseX >= laneStart()) return this;
         for (int index = children().size() - 1; index >= 0; index--) {
             UiComponent hit = children().get(index).hitTest(mouseX, mouseY);
             if (hit != null) return hit;
@@ -159,7 +192,7 @@ public final class ScrollView extends UiContainer {
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (!isEnabled() || button != 0 || !bounds().contains(mouseX, mouseY) || maxScrollOffset() == 0
-                || mouseX < bounds().right() - 8) return false;
+                || mouseX < laneStart()) return false;
         draggingScrollbar = true;
         scrollToMouse(mouseY);
         return true;
@@ -190,6 +223,31 @@ public final class ScrollView extends UiContainer {
         scrollOffset = travel <= 0 ? 0
                 : (int) ((long) Math.max(0, Math.min(travel, relative)) * maxScrollOffset() / travel);
         relayout();
+    }
+
+    /** Dragging near an edge brings the hidden rows in, so that any of them can be the destination. */
+    @Override
+    public void dragMoved(Object payload, boolean over, double mouseX, double mouseY) {
+        long now = System.nanoTime();
+        double seconds = dragScrolledAt == 0 ? 0 : Math.min(0.1, (now - dragScrolledAt) / 1.0e9);
+        double up = bounds().y() + DRAG_EDGE - mouseY;
+        double down = mouseY - (bounds().bottom() - DRAG_EDGE);
+        if (payload == null || !over || maxScrollOffset() == 0 || up <= 0 && down <= 0) {
+            dragScrolledAt = 0;
+            dragScrollRest = 0;
+            return;
+        }
+        dragScrolledAt = now;
+        double depth = Math.min(1, Math.max(up, down) / DRAG_EDGE);
+        dragScrollRest += (up > 0 ? -1 : 1) * depth * DRAG_PIXELS_PER_SECOND * seconds;
+        int pixels = (int) dragScrollRest;
+        dragScrollRest -= pixels;
+        if (pixels != 0) jumpTo(scrollOffset + pixels);
+    }
+
+    @Override
+    public boolean drop(Object payload, double mouseX, double mouseY) {
+        return false;
     }
 
     @Override

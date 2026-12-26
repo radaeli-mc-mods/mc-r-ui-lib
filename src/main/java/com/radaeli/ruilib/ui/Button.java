@@ -51,6 +51,12 @@ public final class Button extends UiComponent {
     }
 
     @Override
+    public boolean contentFits(Font font, UiTheme theme) {
+        int iconWidth = icon == null ? 0 : icon.width(font, theme) + 4;
+        return iconWidth + UiText.width(font, label, theme) <= bounds().width() - 4;
+    }
+
+    @Override
     public void render(UiContext context) {
         boolean hovered = isEnabled() && bounds().contains(context.mouseX(), context.mouseY());
         UiPaint.button(context, bounds(), animate(context, "hover", hovered ? 1 : 0),

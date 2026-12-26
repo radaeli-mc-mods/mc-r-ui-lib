@@ -200,10 +200,7 @@ public final class InventoryGrid extends UiComponent {
             double hover = animate(context, "slot-hover-" + displayIndex, hovered ? 1 : 0);
             double selected = animate(context, "slot-selected-" + displayIndex,
                     carriedSlotIndex == displayIndex ? 1 : 0);
-            if(context.theme().skin().pixelated()){
-                context.theme().skin().surface(context,slotBounds,SurfaceVariant.INSET,WorkshopSkin.WELL);
-                if(selected>0||hover>0)UiPaint.outline(context,slotBounds.inset(Insets.all(1)),selected>0?context.theme().palette().accent():WorkshopSkin.EDGE_LIGHT);
-            }else UiPaint.card(context, slotBounds, hover, selected, 0);
+            paintSlot(context, slotBounds, hover, selected);
             if (playerLayout && displayIndex >= 27 && !context.theme().skin().pixelated()) {
                 UiPaint.roundedRect(context, slotBounds,
                         UiPaint.withAlpha(context.theme().palette().accent(), 0.10),
@@ -217,6 +214,19 @@ public final class InventoryGrid extends UiComponent {
                 int itemOffset = (slotSize - 16) / 2;
                 ItemRenderer.render(context, stack, x + itemOffset, y + itemOffset);
             }
+        }
+    }
+
+    /** The frame of one inventory slot, shared with the slots of {@link UiContainerScreen}. */
+    static void paintSlot(UiContext context, Bounds bounds, double hover, double selected) {
+        if (!context.theme().skin().pixelated()) {
+            UiPaint.card(context, bounds, hover, selected, 0);
+            return;
+        }
+        context.theme().skin().surface(context, bounds, SurfaceVariant.INSET, WorkshopSkin.WELL);
+        if (selected > 0 || hover > 0) {
+            UiPaint.outline(context, bounds.inset(Insets.all(1)),
+                    selected > 0 ? context.theme().palette().accent() : WorkshopSkin.EDGE_LIGHT);
         }
     }
 
