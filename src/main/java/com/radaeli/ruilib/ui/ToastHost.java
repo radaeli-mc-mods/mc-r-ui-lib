@@ -110,6 +110,14 @@ public final class ToastHost extends UiComponent {
         if (removedToast) layoutToasts();
     }
 
+    /** True when a visible toast would take a click at this point. */
+    boolean covers(double mouseX, double mouseY) {
+        for (ActiveToast active : activeToasts) {
+            if (active.remainingTicks > 0 && active.bounds.contains(mouseX, mouseY)) return true;
+        }
+        return false;
+    }
+
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (button != 0) return false;

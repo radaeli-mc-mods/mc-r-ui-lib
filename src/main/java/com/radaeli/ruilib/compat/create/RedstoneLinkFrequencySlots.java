@@ -7,9 +7,9 @@ import com.radaeli.ruilib.ui.UiColor;
 import com.radaeli.ruilib.ui.UiComponent;
 import com.radaeli.ruilib.ui.UiContext;
 import com.radaeli.ruilib.ui.UiPaint;
-import com.radaeli.ruilib.ui.UiScreen;
 import com.radaeli.ruilib.ui.UiSize;
 import com.radaeli.ruilib.ui.UiTheme;
+import com.radaeli.ruilib.ui.UiView;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.world.item.ItemStack;
@@ -210,7 +210,7 @@ public final class RedstoneLinkFrequencySlots extends UiComponent implements Qui
     }
 
     private static boolean isPickerCarrying() {
-        return Minecraft.getInstance().screen instanceof UiScreen screen && screen.isCarryingItem();
+        return Minecraft.getInstance().screen instanceof UiView view && view.isCarryingItem();
     }
 
     @Override

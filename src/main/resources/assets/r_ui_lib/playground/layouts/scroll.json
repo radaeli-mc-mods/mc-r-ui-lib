@@ -24,6 +24,48 @@
         "y": 42,
         "children": [
           {
+            "type": "row",
+            "text": "Row",
+            "gap": 6,
+            "width": 188,
+            "height": 22,
+            "children": [
+              {
+                "type": "label",
+                "text": "Action beside the bar",
+                "width": 118,
+                "height": 10
+              },
+              {
+                "type": "button",
+                "text": "Clear",
+                "width": 64,
+                "height": 20
+              }
+            ]
+          },
+          {
+            "type": "row",
+            "text": "Row",
+            "gap": 6,
+            "width": 188,
+            "height": 22,
+            "children": [
+              {
+                "type": "label",
+                "text": "Second row",
+                "width": 118,
+                "height": 10
+              },
+              {
+                "type": "button",
+                "text": "Clear",
+                "width": 64,
+                "height": 20
+              }
+            ]
+          },
+          {
             "type": "label",
             "text": "Scroll entry one",
             "width": 160,

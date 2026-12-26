@@ -10,7 +10,9 @@ import java.util.Objects;
 import java.util.function.IntConsumer;
 
 /** Single-selection page container with a compact, keyboard-navigable tab strip. */
-public final class Tabs extends UiContainer {
+public final class Tabs extends UiContainer implements DropTarget {
+    /** How long a drag rests on a tab before the tab opens. */
+    private static final long DRAG_OPEN_NANOS = 350_000_000L;
     public enum Placement { TOP, LEFT, RIGHT }
     private record Tab(Component title, UiIcon icon, UiComponent content) { }
     private Placement placement=Placement.TOP;
@@ -20,6 +22,8 @@ public final class Tabs extends UiContainer {
 
     private final List<Tab> tabs = new ArrayList<>();
     private int selectedIndex;
+    private int dragTab = -1;
+    private long dragTabSince;
     private int stripHeight;
     private int[] tabWidths = new int[0];
     private Alignment tabAlignment = Alignment.START;
@@ -160,17 +164,45 @@ public final class Tabs extends UiContainer {
         if(!isEnabled()||button!=0||tabs.isEmpty())return false;
         if(placement!=Placement.TOP){for(int i=0;i<sideBounds.length;i++)if(sideBounds[i].contains(mouseX,mouseY)){select(i);setFocused(true);return true;}return false;}
         if(mouseY>=bounds().y()+stripHeight)return false;
-        int x = bounds().x() + tabStripOffset();
-        for (int i = 0; i < tabs.size(); i++) {
-            int width = tabWidths[i];
-            if (mouseX >= x && mouseX < x + width) {
-                select(i);
-                setFocused(true);
-                return true;
-            }
-            x += width;
+        int index = tabAt(mouseX, mouseY);
+        if (index >= 0) {
+            select(index);
+            setFocused(true);
         }
         return true;
+    }
+
+    /** Index of the tab under the pointer, or -1. */
+    private int tabAt(double mouseX, double mouseY) {
+        if (placement != Placement.TOP) {
+            for (int i = 0; i < sideBounds.length; i++) if (sideBounds[i].contains(mouseX, mouseY)) return i;
+            return -1;
+        }
+        if (mouseY < bounds().y() || mouseY >= bounds().y() + stripHeight) return -1;
+        int x = bounds().x() + tabStripOffset();
+        for (int i = 0; i < tabWidths.length; i++) {
+            if (mouseX >= x && mouseX < x + tabWidths[i]) return i;
+            x += tabWidths[i];
+        }
+        return -1;
+    }
+
+    /** Resting on a tab while dragging opens it, so that content can be dropped on another page. */
+    @Override
+    public void dragMoved(Object payload, boolean over, double mouseX, double mouseY) {
+        int index = payload == null || !over || !isEnabled() ? -1 : tabAt(mouseX, mouseY);
+        long now = System.nanoTime();
+        if (index != dragTab) {
+            dragTab = index;
+            dragTabSince = now;
+        } else if (index >= 0 && index != selectedIndex && now - dragTabSince >= DRAG_OPEN_NANOS) {
+            select(index);
+        }
+    }
+
+    @Override
+    public boolean drop(Object payload, double mouseX, double mouseY) {
+        return false;
     }
 
     private static int tabWidth(Font font, UiTheme theme, Tab tab) {

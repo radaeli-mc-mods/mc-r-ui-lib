@@ -17,6 +17,12 @@ public final class Label extends UiComponent {
   int lines=overflow==UiText.Overflow.WRAP?Math.min(maxLines,f.split(text,Math.max(1,(int)(w/t.tokens().typography().scale(style)))).size()):1;
   return new UiSize(UiText.width(f,text,t,style),Math.max(1,lines)*UiText.height(f,t,style)).constrain(w,h);
  }
+ /** Text beyond the bounds is a mistake unless it wraps within its lines; an ellipsis explains itself in the tooltip. */
+ @Override public boolean contentFits(Font f,UiTheme t){
+  int width=Math.max(1,(int)(bounds().width()/t.tokens().typography().scale(style)));
+  if(overflow==UiText.Overflow.ELLIPSIS)return true;
+  return overflow==UiText.Overflow.WRAP?f.split(text,width).size()<=maxLines:f.width(text)<=width;
+ }
  @Override public void render(UiContext c){
   int col=color==null?c.theme().palette().text():color;int lineHeight=UiText.height(c.font(),c.theme(),style);
   int fontWidth=Math.max(0,(int)(bounds().width()/c.theme().tokens().typography().scale(style)));

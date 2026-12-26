@@ -162,6 +162,19 @@ public abstract class UiComponent {
         return false;
     }
 
+    /** True when the focused component reads letters as text, so the screen must not treat them as shortcuts. */
+    public boolean capturesTyping() {
+        return false;
+    }
+
+    /**
+     * Whether everything the component has to say fits its bounds, for {@link UiLayoutAudit}. A component
+     * that cuts text overrides it.
+     */
+    public boolean contentFits(Font font, UiTheme theme) {
+        return true;
+    }
+
     public boolean isFocused() {
         return focused;
     }

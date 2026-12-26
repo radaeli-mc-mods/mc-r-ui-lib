@@ -20,6 +20,8 @@ public final class Slider extends UiComponent {
     private final DoubleConsumer onChange;
     private DoubleFunction<String> valueFormatter;
     private BiConsumer<Double, Double> onRangeChange = (lower, upper) -> { };
+    private DoubleConsumer onCommit = ignored -> { };
+    private double valueAtPress;
     private int trackStartX;
     private int trackEndX;
     private boolean dragging;
@@ -77,6 +79,15 @@ public final class Slider extends UiComponent {
     /** Reports both endpoints after either changes. The upper endpoint is null in single mode. */
     public Slider setOnRangeChange(BiConsumer<Double, Double> onRangeChange) {
         this.onRangeChange = Objects.requireNonNull(onRangeChange, "onRangeChange");
+        return this;
+    }
+
+    /**
+     * Reports the value once the player settles on it: when a drag is released, and on every key press
+     * or wheel notch. Use it for work that should not run on each pixel of a drag, such as a packet.
+     */
+    public Slider setOnCommit(DoubleConsumer onCommit) {
+        this.onCommit = Objects.requireNonNull(onCommit, "onCommit");
         return this;
     }
 
@@ -230,6 +241,7 @@ public final class Slider extends UiComponent {
         setFocused(true);
         upperHandleActive = nearestHandleIsUpper(mouseX);
         dragging = true;
+        valueAtPress = value;
         updateFromMouse(mouseX);
         return true;
     }
@@ -245,6 +257,7 @@ public final class Slider extends UiComponent {
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         if (!dragging || button != 0) return false;
         dragging = false;
+        if (Double.compare(valueAtPress, value) != 0) onCommit.accept(value);
         return true;
     }
 
@@ -255,7 +268,7 @@ public final class Slider extends UiComponent {
         upperHandleActive = nearestHandleIsUpper(mouseX);
         double increment = step > 0 ? step : (maximum - minimum) / 100.0;
         double notches = Math.max(1, Math.round(Math.abs(scrollY)));
-        setActiveValue(activeValue() + Math.copySign(increment * notches, scrollY));
+        stepTo(activeValue() + Math.copySign(increment * notches, scrollY));
         return true;
     }
 
@@ -267,26 +280,33 @@ public final class Slider extends UiComponent {
             return true;
         }
         if (keyCode == GLFW.GLFW_KEY_HOME) {
-            setActiveValue(minimum);
+            stepTo(minimum);
             return true;
         }
         if (keyCode == GLFW.GLFW_KEY_END) {
-            setActiveValue(maximum);
+            stepTo(maximum);
             return true;
         }
         double increment = step > 0 ? step : (maximum - minimum) / 100.0;
         if (keyCode == GLFW.GLFW_KEY_PAGE_UP || keyCode == GLFW.GLFW_KEY_PAGE_DOWN) increment *= 10;
         if (keyCode == GLFW.GLFW_KEY_RIGHT || keyCode == GLFW.GLFW_KEY_UP
                 || keyCode == GLFW.GLFW_KEY_PAGE_UP) {
-            setActiveValue(activeValue() + increment);
+            stepTo(activeValue() + increment);
             return true;
         }
         if (keyCode == GLFW.GLFW_KEY_LEFT || keyCode == GLFW.GLFW_KEY_DOWN
                 || keyCode == GLFW.GLFW_KEY_PAGE_DOWN) {
-            setActiveValue(activeValue() - increment);
+            stepTo(activeValue() - increment);
             return true;
         }
         return false;
+    }
+
+    /** A key press or a wheel notch: the value moves and is final at once. */
+    private void stepTo(double next) {
+        double before = value;
+        setActiveValue(next);
+        if (Double.compare(before, value) != 0) onCommit.accept(value);
     }
 
     private void updateFromMouse(double mouseX) {

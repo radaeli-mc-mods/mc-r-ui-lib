@@ -158,6 +158,14 @@ public final class Stepper<T> extends UiComponent {
     }
 
     @Override
+    public boolean contentFits(Font font, UiTheme theme) {
+        Layout row = layout(font, theme, bounds(), label, model.format(value));
+        int labelWidth = UiText.width(font, label, theme);
+        return bounds().x() + labelWidth <= row.minus().x()
+                && (theme.skin().pixelated() || labelWidth <= bounds().width() / 2);
+    }
+
+    @Override
     protected void layoutChildren(Font font, UiTheme theme) {
         layoutFont = font;
         layoutTheme = theme;

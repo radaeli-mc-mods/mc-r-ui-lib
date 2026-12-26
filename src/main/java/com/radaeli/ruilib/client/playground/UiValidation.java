@@ -6,6 +6,11 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.lwjgl.glfw.GLFW;
@@ -319,6 +324,9 @@ public final class UiValidation extends UiScreen {
             inputChecks();
             colorControlChecks();
             workshopChecks(graphics);
+            scrollLaneChecks();
+            dragChecks(graphics);
+            containerChecks(graphics);
             Files.writeString(output.resolve("results.json"), new GsonBuilder().setPrettyPrinting().create()
                     .toJson(java.util.Map.of("passed", true, "checks", checks)));
             Minecraft.getInstance().stop();
@@ -375,8 +383,145 @@ public final class UiValidation extends UiScreen {
         check(child.bounds().right()<=100-theme.skin().metrics().scrollbarHitWidth(),"Workshop reserves the scrollbar gutter");
     }
 
+    /** The scrollbar once covered the last 8 pixels of every row in the flat themes, clear buttons included. */
+    private void scrollLaneChecks(){
+        for(var theme:List.of(UiTheme.DARK,UiTheme.LIGHT,UiTheme.WORKSHOP)){
+            var list=new ScrollView(0);
+            for(int i=0;i<8;i++){var row=new Row(0);var name=row.add(new Label(Component.literal("Row")));name.setPreferredSize(90,20);var clear=row.add(new Button(Component.literal("x"),()->{}));clear.setPreferredSize(12,14);list.add(row);}
+            list.layout(font,theme,new Bounds(10,10,120,60));
+            check(list.children().get(0).bounds().right()<=list.bounds().right()-theme.skin().metrics().scrollbarHitWidth()&&list.maxScrollOffset()>0,"overflowing list keeps the scrollbar lane free");
+            var wide=new ScrollView(0);var only=wide.add(new Label(Component.literal("One row")));wide.layout(font,theme,new Bounds(0,0,120,60));
+            check(theme.skin().pixelated()||only.bounds().right()==120,"list without overflow uses the full width");
+            list.setScrollOffset(0);
+            check(list.hitTest(106,20) instanceof Button,"control beside the scrollbar takes the click");
+            check(list.hitTest(127,20)==list,"scrollbar lane belongs to the scroll view");
+            check(UiLayoutAudit.audit(list,font,theme,width,height,List.of()).isEmpty(),"audit accepts a list with controls at its right edge");
+        }
+        var paged=new Tabs();paged.addTab(Component.literal("One"),new Label(Component.literal("Text")));paged.addTab(Component.literal("Two"),new Label(Component.literal("Text")));
+        var page=new AbsoluteLayout();page.addAt(new Panel(new Row(0)),new Bounds(0,0,width,height));page.addAt(paged,new Bounds(4,4,150,80));page.addAt(new Toggle(Component.empty(),false,value->{}),new Bounds(4,90,28,16));
+        page.layout(font,UiTheme.DARK,new Bounds(0,0,width,height));
+        check(UiLayoutAudit.audit(page,font,UiTheme.DARK,width,height,List.of()).isEmpty(),"audit accepts tabs over a panel and a switch without a label");
+        var root=new AbsoluteLayout();
+        root.addAt(new Button(Component.literal("Under"),()->{}),new Bounds(10,10,60,20));
+        root.addAt(new Button(Component.literal("Over"),()->{}),new Bounds(50,10,60,20));
+        root.addAt(new Label(Component.literal("A label far too long for its place")),new Bounds(10,40,30,9));
+        root.addAt(new Button(Component.literal("Out"),()->{}),new Bounds(width-20,60,60,20));
+        root.layout(font,UiTheme.DARK,new Bounds(0,0,width,height));
+        var kinds=UiLayoutAudit.audit(root,font,UiTheme.DARK,width,height,List.of()).stream().map(UiLayoutAudit.Problem::kind).toList();
+        check(kinds.contains(UiLayoutAudit.Kind.COVERED)&&kinds.contains(UiLayoutAudit.Kind.TEXT_CUT)&&kinds.contains(UiLayoutAudit.Kind.OUTSIDE_SCREEN),"audit reports covered, cut and outside content: "+kinds);
+        check(UiLayoutAudit.audit(root,font,UiTheme.DARK,width,height,List.of(new Bounds(100,15,18,18))).stream().anyMatch(p->p.detail().startsWith("by a slot")),"audit reports a control under a slot");
+        double[] committed={-1};var slider=new Slider(0,10,5,1,v->{}).setOnCommit(v->committed[0]=v);
+        slider.layout(font,UiTheme.DARK,new Bounds(0,0,140,18));
+        slider.mouseClicked(20,9,0);slider.mouseDragged(100,9,0,80,0);check(committed[0]==-1,"slider holds the commit while dragging");
+        slider.mouseReleased(100,9,0);check(committed[0]==slider.value(),"slider commits on release");
+        slider.setFocused(true);slider.keyPressed(GLFW.GLFW_KEY_HOME,0,0);check(committed[0]==0,"slider commits each key step");
+    }
+
+    /** Row of the drag checks: hands over its index and remembers what was dropped on it. */
+    private static final class DragRow extends UiComponent implements DragSource,DropTarget {
+        final int index;Object dropped;boolean over;int presses;
+        DragRow(int index){this.index=index;setPreferredSize(null,20);}
+        @Override protected UiSize measureIntrinsic(net.minecraft.client.gui.Font f,UiTheme t,int w,int h){return new UiSize(w,20);}
+        @Override public boolean mouseClicked(double x,double y,int b){return true;}
+        @Override public boolean mouseReleased(double x,double y,int b){if(bounds().contains(x,y))presses++;return true;}
+        @Override public Object dragPayload(double x,double y){return index;}
+        @Override public void renderDragged(UiContext c,double x,double y){}
+        @Override public void dragMoved(Object payload,boolean over,double x,double y){this.over=over;}
+        @Override public boolean drop(Object payload,double x,double y){dropped=payload;return true;}
+    }
+
+    /** A source made of a label and a button, as a list row usually is. */
+    private static final class DragCell extends UiContainer implements DragSource,DropTarget {
+        final int index;Object dropped;
+        DragCell(int index){this.index=index;add(new Button(Component.literal("B"),()->{}));}
+        @Override protected UiSize measureIntrinsic(net.minecraft.client.gui.Font f,UiTheme t,int w,int h){return new UiSize(w,20);}
+        @Override protected void layoutChildren(net.minecraft.client.gui.Font f,UiTheme t){children().get(0).layout(f,t,new Bounds(bounds().x(),bounds().y(),30,20));}
+        @Override public Object dragPayload(double x,double y){return index;}
+        @Override public void renderDragged(UiContext c,double x,double y){}
+        @Override public void dragMoved(Object payload,boolean over,double x,double y){}
+        @Override public boolean drop(Object payload,double x,double y){dropped=payload;return true;}
+    }
+
+    private void dragChecks(GuiGraphics graphics){
+        for(boolean panel:new boolean[]{false,true}){
+            var cells=new AbsoluteLayout();var from=new DragCell(1);var onto=new DragCell(2);
+            if(panel)cells.addAt(new Panel(new Row(0)),new Bounds(0,0,200,100));
+            cells.addAt(from,new Bounds(10,10,150,20));cells.addAt(onto,new Bounds(10,40,150,20));
+            var probe=new OverlayProbe(cells,UiTheme.DARK);probe.init(Minecraft.getInstance(),width,height);
+            probe.mouseClicked(150,20,0);probe.mouseDragged(150,50,0,0,30);probe.mouseReleased(150,50,0);
+            check(Integer.valueOf(1).equals(onto.dropped),"a source is dragged by its blank part"+(panel?" over a panel":""));
+        }
+        var list=new ScrollView(0);var rows=new ArrayList<DragRow>();
+        for(int i=0;i<10;i++)rows.add(list.add(new DragRow(i)));
+        var other=new DragRow(99);var second=new Column(0);second.add(other);
+        var tabs=new Tabs().addTab(Component.literal("List"),list).addTab(Component.literal("Other"),second);
+        var root=new AbsoluteLayout();root.addAt(tabs,new Bounds(10,10,160,90));
+        var screen=new OverlayProbe(root,UiTheme.DARK);screen.init(Minecraft.getInstance(),width,height);
+        double x=rows.get(0).bounds().centerX(),y=rows.get(0).bounds().centerY(),to=rows.get(1).bounds().centerY();
+        screen.mouseClicked(x,y,0);screen.mouseReleased(x,y,0);
+        check(rows.get(0).presses==1&&rows.get(1).dropped==null,"press without movement stays a click");
+        screen.mouseClicked(x,y,0);screen.mouseDragged(x,to,0,0,to-y);
+        check(Integer.valueOf(0).equals(screen.draggedPayload())&&rows.get(0).presses==1,"moving away starts the drag and cancels the press");
+        screen.render(graphics,(int)x,(int)to,0);
+        check(rows.get(1).over&&!rows.get(0).over,"only the row under the pointer is told it is the destination");
+        screen.mouseReleased(x,to,0);
+        check(Integer.valueOf(0).equals(rows.get(1).dropped)&&!rows.get(1).over&&screen.draggedPayload()==null,"release delivers the payload");
+        screen.mouseClicked(x,y,0);screen.mouseDragged(x,to,0,0,to-y);screen.keyPressed(GLFW.GLFW_KEY_ESCAPE,0,0);
+        rows.get(1).dropped=null;screen.mouseReleased(x,to,0);
+        check(rows.get(1).dropped==null&&screen.draggedPayload()==null,"Escape gives up the drag");
+        double tabX=tabs.bounds().x()+font.width("List")+24,tabY=tabs.bounds().y()+4;
+        screen.mouseClicked(x,y,0);screen.mouseDragged(tabX,tabY,0,1,1);
+        screen.render(graphics,(int)tabX,(int)tabY,0);check(tabs.selectedIndex()==0,"passing over a tab does not open it");
+        try{Thread.sleep(400);}catch(InterruptedException e){throw new IllegalStateException(e);}
+        screen.render(graphics,(int)tabX,(int)tabY,0);check(tabs.selectedIndex()==1,"resting on a tab while dragging opens it");
+        screen.mouseReleased(other.bounds().centerX(),other.bounds().centerY(),0);
+        check(Integer.valueOf(0).equals(other.dropped),"payload lands on another page");
+    }
+
+    private void containerChecks(GuiGraphics graphics){
+        var items=new SimpleContainer(2);items.setItem(0,new ItemStack(Items.DIAMOND));
+        var root=new AbsoluteLayout();int[] actions={0};
+        var button=root.addAt(new Button(Component.literal("Action"),()->actions[0]++),new Bounds(60,8,60,20));
+        var text=root.addAt(new TextField(),new Bounds(8,60,100,18));
+        var screen=new ContainerProbe(new MenuProbe(items),root);screen.init(Minecraft.getInstance(),width,height);
+        Bounds slot=screen.slotBounds(screen.getMenu().slots.get(0));
+        check(screen.panelBounds().equals(root.bounds())&&slot.width()==18&&slot.x()==screen.panelBounds().x()+9,"container root fills the vanilla panel");
+        screen.mouseClicked(slot.centerX(),slot.centerY(),0);screen.mouseReleased(slot.centerX(),slot.centerY(),0);
+        check(screen.clicks.equals(List.of("0 PICKUP")),"a slot click is the vanilla one: "+screen.clicks);
+        screen.clicks.clear();screen.mouseClicked(button.bounds().centerX(),button.bounds().centerY(),0);screen.mouseReleased(button.bounds().centerX(),button.bounds().centerY(),0);
+        check(actions[0]==1&&screen.clicks.isEmpty(),"a component beside the slots takes its own click");
+        screen.mouseClicked(text.bounds().centerX(),text.bounds().centerY(),0);screen.mouseReleased(text.bounds().centerX(),text.bounds().centerY(),0);
+        check(screen.keyPressed(GLFW.GLFW_KEY_E,0,0)&&!screen.closed,"the inventory key is a letter while typing");
+        screen.charTyped('e',0);check(text.value().equals("e"),"text field in a container screen types");
+        check(!screen.outsideForTest(screen.side.centerX(),screen.side.centerY())&&screen.outsideForTest(1,1),"a side plate is not outside the screen");
+        check(UiLayoutAudit.audit(screen,font,width,height).isEmpty(),"audit accepts the container screen: "+UiLayoutAudit.audit(screen,font,width,height));
+        screen.showModal(new Modal(Component.literal("Dialog"),new Label(Component.literal("Text"))));
+        screen.mouseClicked(slot.centerX(),slot.centerY(),0);screen.mouseReleased(slot.centerX(),slot.centerY(),0);
+        check(screen.clicks.isEmpty(),"slots are out of reach under a dialog");
+        screen.render(graphics,slot.centerX(),slot.centerY(),0);
+        check(screen.hoveredForTest()==null,"slots do not light up under a dialog");
+    }
+
+    private static final class MenuProbe extends AbstractContainerMenu {
+        MenuProbe(SimpleContainer items){super(null,0);addSlot(new Slot(items,0,10,10));addSlot(new Slot(items,1,30,10));}
+        @Override public ItemStack quickMoveStack(Player player,int index){return ItemStack.EMPTY;}
+        @Override public boolean stillValid(Player player){return true;}
+    }
+
+    private static final class ContainerProbe extends UiContainerScreen<MenuProbe> {
+        final List<String> clicks=new ArrayList<>();Bounds side=Bounds.EMPTY;boolean closed;
+        ContainerProbe(MenuProbe menu,UiComponent root){super(menu,new Inventory(null),Component.literal("Container probe"),root,UiTheme.DARK,176,90);}
+        @Override protected void init(){super.init();side=new Bounds(leftPos-60,topPos,56,60);}
+        @Override public List<Bounds> sideBounds(){return List.of(side);}
+        @Override protected void slotClicked(Slot slot,int id,int button,ClickType type){clicks.add(id+" "+type);}
+        @Override public void onClose(){closed=true;}
+        boolean outsideForTest(double x,double y){return hasClickedOutside(x,y,leftPos,topPos,0);}
+        Slot hoveredForTest(){return hoveredSlot;}
+    }
+
     private static final class OverlayProbe extends UiScreen {
-        OverlayProbe(UiComponent root){super(Component.literal("Overlay probe"),root,UiTheme.WORKSHOP);}
+        OverlayProbe(UiComponent root){this(root,UiTheme.WORKSHOP);}
+        OverlayProbe(UiComponent root,UiTheme theme){super(Component.literal("Overlay probe"),root,theme);}
         void focusForTest(UiComponent component){focusComponent(component);}
         UiComponent focusForTest(){return focusedComponent();}
         void finishClose(UiContext context){renderClosingModal(context);}
