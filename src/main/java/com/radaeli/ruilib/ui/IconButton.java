@@ -26,8 +26,7 @@ public final class IconButton extends UiComponent {
    UiPaint.rect(c,new Bounds(x+4,y+7,2,2),color);return;
   }
   int d=c.theme().skin().pixelated()&&pressed&&isEnabled()?1:0;
-  c.graphics().enableScissor(bounds().x(),bounds().y(),bounds().right(),bounds().bottom());
-  try{icon.render(c,bounds().centerX()-icon.width(c.font(),c.theme())/2+d,bounds().centerY()-icon.height(c.font(),c.theme())/2+d,c.theme().skin().buttonText(c.theme(),isEnabled(),selected));}finally{c.graphics().disableScissor();}
+  try (UiClip ignored = UiClip.push(c.graphics(), bounds().x(),bounds().y(),bounds().right(),bounds().bottom())) {icon.render(c,bounds().centerX()-icon.width(c.font(),c.theme())/2+d,bounds().centerY()-icon.height(c.font(),c.theme())/2+d,c.theme().skin().buttonText(c.theme(),isEnabled(),selected));}
  }
  @Override public boolean mouseClicked(double x,double y,int b){if(!isEnabled()||b!=0||!bounds().contains(x,y))return false;pressed=true;setFocused(true);return true;}
  @Override public boolean mouseReleased(double x,double y,int b){if(!pressed||b!=0)return false;pressed=false;if(isEnabled()&&bounds().contains(x,y))action.run();return true;}

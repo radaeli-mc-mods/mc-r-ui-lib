@@ -44,11 +44,8 @@ public final class ClipStack extends UiContainer {
 
     @Override
     public void render(UiContext context) {
-        context.graphics().enableScissor(bounds().x(), bounds().y(), bounds().right(), bounds().bottom());
-        try {
+        try (UiClip ignored = UiClip.push(context, bounds())) {
             super.render(context);
-        } finally {
-            context.graphics().disableScissor();
         }
     }
 }
