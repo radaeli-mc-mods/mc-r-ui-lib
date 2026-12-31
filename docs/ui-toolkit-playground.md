@@ -15,7 +15,7 @@ The playground is a development tool for experimenting with toolkit components i
 - **ProgressBar** displays determinate progress. In the inspector, configure the range as `minimum, maximum, value` and switch between displaying the value and the normalized percentage. Values are rounded to integers; the percentage ranges from `0%` to `100%`, regardless of the range. The API supports height, track/fill colors, a formatter, and percentage mode. In Preview, the example continuously moves from minimum to maximum and back; returning to Edit restores the configured value.
 - **RadialMenu** starts with four segments. In the inspector, edit the comma-separated labels; in Preview, press, drag to a sector, and release to trigger the demonstration action. The center area cancels the selection.
 - **Overlays** has a popover, a context menu (left or right click in Preview) and zoomed content: the wheel zooms around the pointer and dragging moves it.
-- **Flow editor** has a node canvas with a pretend flow. In Preview, a right click adds a node, pins pull wires, the wheel zooms and the middle button moves the view. **Open full screen** shows it at a scale of its own.
+- **Flow editor** has a node canvas with a pretend flow. In Preview, a right click adds a node, pins pull wires, the wheel zooms and the middle button moves the view. **Open full screen** shows it at a scale of its own. There the nodes are in a panel at the left and the keys in one at the right, folded at first.
 - **Dialog** opens a demonstration `Modal`. It is centered over the screen, contains focus and input, closes with Escape or its internal button, and also accepts outside clicks when enabled.
 
 ## Building a layout

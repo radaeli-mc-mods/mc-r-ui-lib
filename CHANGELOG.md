@@ -10,6 +10,8 @@
 - Added screens that choose their own scale, whatever the GUI scale of the game.
 - Added zoomed content that is cut and clicked in the right place, and a faster way to draw many shapes at once.
 - Added a node canvas: cards with pins joined by wires, frames, values and fields on the node, and zoom that keeps text sharp.
+- Added editing to the node canvas: selecting several, copying, deleting, frames around a selection, notes and a search of nodes, all with the keyboard too.
+- Added `UndoStack` for undo and redo of any state, and `SidePanels` for columns that fold and change width.
 - Added Overlays and Flow editor examples to the development playground.
 
 ## [0.15.0] - 2026-12-24
