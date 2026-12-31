@@ -8,5 +8,12 @@
   "screen.r_ui_lib.item_slot_example.instructions": "Click an inventory item to pick it up, then click a slot or release over it. JEI drag-and-drop also works.",
   "screen.r_ui_lib.item_slot_example.filter_a": "Filter A",
   "screen.r_ui_lib.item_slot_example.filter_b": "Filter B",
-  "screen.r_ui_lib.item_slot_example.inventory": "Player inventory"
+  "screen.r_ui_lib.item_slot_example.inventory": "Player inventory",
+  "r_ui_lib.graph.two_outputs": "An output does not connect to an output",
+  "r_ui_lib.graph.two_inputs": "An input does not connect to an input",
+  "r_ui_lib.graph.no_inputs": "This node has no inputs",
+  "r_ui_lib.graph.no_outputs": "This node has no outputs",
+  "r_ui_lib.graph.next": "Add the next step",
+  "r_ui_lib.graph.insert": "Insert a node on the wire",
+  "r_ui_lib.graph.remove_wire": "Remove the wire"
 }

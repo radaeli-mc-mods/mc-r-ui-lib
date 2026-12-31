@@ -419,7 +419,9 @@ final class UiHost {
         Select<?> select = openSelect();
         if (select != null && select.keyPressed(keyCode, scanCode, modifiers)) return Reply.TAKEN;
         if (!overlays.isEmpty() && keyCode == GLFW.GLFW_KEY_ESCAPE) {
-            closeOverlay(overlays.top());
+            UiOverlay top = overlays.top();
+            top.escaped();
+            closeOverlay(top);
             return Reply.TAKEN;
         }
         if (modal != null && keyCode == GLFW.GLFW_KEY_ESCAPE) {
