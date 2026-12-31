@@ -83,7 +83,8 @@ public final class NodePalette extends UiContainer implements DragSource {
         int width = 24 + context.font().width(choice.label());
         Bounds at = new Bounds((int) mouseX - 9, (int) mouseY - 8, width, 15);
         UiPaint.rect(context, at, context.theme().palette().button() | 0xFF000000);
-        NodeList.renderChoice(context, choice, at, false);
+        // Only the name: the width is made for it.
+        NodeList.renderChoice(context, choice.withStatus(null).withDetail(Component.empty()), at, false);
         UiPaint.outline(context, at, context.theme().palette().focus());
     }
 }
