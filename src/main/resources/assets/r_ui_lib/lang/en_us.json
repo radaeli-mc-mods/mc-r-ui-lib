@@ -27,6 +27,7 @@
   "r_ui_lib.graph.duplicate": "Duplicate",
   "r_ui_lib.graph.delete": "Delete",
   "r_ui_lib.graph.frame": "Put in a frame",
+  "r_ui_lib.graph.arrange": "Tidy up",
   "r_ui_lib.graph.edit_text": "Edit text",
   "r_ui_lib.panel.fold": "Fold panel",
   "r_ui_lib.panel.open": "Open %s"
