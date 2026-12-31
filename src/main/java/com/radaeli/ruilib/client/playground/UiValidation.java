@@ -25,6 +25,8 @@ public final class UiValidation extends UiScreen {
     private static boolean started;
     private static boolean windowRequested;
     private static int windowWaitTicks;
+    private static UiVisualValidation pictures;
+    private static UiValidation run;
     private final List<String> checks = new ArrayList<>();
     private final Path output = Minecraft.getInstance().gameDirectory.toPath().resolve("ui-validation");
     private boolean tested;
@@ -32,8 +34,12 @@ public final class UiValidation extends UiScreen {
     private UiValidation() { super(Component.literal("R-UI validation"), new AbsoluteLayout()); }
 
     public static void clientTick() {
-        if (!Boolean.getBoolean("r_ui_lib.validate") || started) return;
+        if (!Boolean.getBoolean("r_ui_lib.validate")) return;
         Minecraft mc = Minecraft.getInstance();
+        if (started) {
+            if (pictures != null) mc.tell(UiValidation::nextPicture);
+            return;
+        }
         if (mc.screen == null || mc.getOverlay() != null || mc.font == null) return;
         if(!windowRequested){
             mc.options.fullscreen().set(false);
@@ -327,16 +333,133 @@ public final class UiValidation extends UiScreen {
             scrollLaneChecks();
             dragChecks(graphics);
             containerChecks(graphics);
-            Files.writeString(output.resolve("results.json"), new GsonBuilder().setPrettyPrinting().create()
-                    .toJson(java.util.Map.of("passed", true, "checks", checks)));
-            Minecraft.getInstance().stop();
+            overlayChecks(graphics);
+            run = this;
+            pictures = new UiVisualValidation(output, this::check);
         } catch (Exception | AssertionError error) {
-            try {
-                Files.createDirectories(output);
-                Files.writeString(output.resolve("failure.txt"), error.toString());
-            } catch (Exception ignored) { }
-            throw new IllegalStateException("R-UI runtime validation failed", error);
+            throw failed(error);
         }
+    }
+
+    private static void nextPicture() {
+        if (pictures == null || !pictures.advance()) return;
+        pictures = null;
+        try {
+            Files.writeString(run.output.resolve("results.json"), new GsonBuilder().setPrettyPrinting().create()
+                    .toJson(java.util.Map.of("passed", true, "checks", run.checks)));
+        } catch (Exception error) {
+            throw run.failed(error);
+        }
+        Minecraft.getInstance().stop();
+    }
+
+    private IllegalStateException failed(Throwable error) {
+        try {
+            Files.createDirectories(output);
+            Files.writeString(output.resolve("failure.txt"), error.toString());
+        } catch (Exception ignored) { }
+        return new IllegalStateException("R-UI runtime validation failed", error);
+    }
+
+    private static boolean inside(UiComponent container, UiComponent sought) {
+        boolean[] found = {false};
+        container.visitComponents(component -> { if (component == sought) found[0] = true; });
+        return found[0];
+    }
+
+    private void overlayChecks(GuiGraphics graphics) {
+        var root = new AbsoluteLayout();
+        int[] under = {0};
+        String[] chosen = {""};
+        var button = root.addAt(new Button(Component.literal("Under"), () -> under[0]++), new Bounds(10, 10, 80, 20));
+        var typed = root.addAt(new TextField(), new Bounds(10, 40, 80, 20));
+        var screen = new OverlayProbe(root, UiTheme.DARK);
+        screen.init(Minecraft.getInstance(), width, height);
+        int[] shortcuts = {0};
+        screen.shortcuts().bind(Shortcut.key(GLFW.GLFW_KEY_F), Component.literal("Fit"), () -> shortcuts[0]++);
+        screen.keyPressed(GLFW.GLFW_KEY_F, 0, 0);
+        check(shortcuts[0] == 1, "shortcut runs when nothing else wants the key");
+        screen.focusForTest(typed);
+        screen.keyPressed(GLFW.GLFW_KEY_F, 0, 0);
+        check(shortcuts[0] == 1, "shortcut is silent while typing");
+
+        screen.focusForTest(button);
+        int[] closed = {0};
+        var popover = OverlayDemos.popover(button, value -> { });
+        popover.setOnClose(() -> closed[0]++);
+        screen.showOverlay(popover);
+        check(popover.bounds().y() >= button.bounds().bottom() && inside(popover, screen.focusForTest()), "popover opens below its anchor and takes the focus");
+        for (int i = 0; i < 8; i++) screen.keyPressed(GLFW.GLFW_KEY_TAB, 0, 0);
+        check(inside(popover, screen.focusForTest()), "Tab never leaves the overlay");
+        screen.keyPressed(GLFW.GLFW_KEY_F, 0, 0);
+        check(shortcuts[0] == 1, "shortcuts are silent under an overlay");
+        screen.mouseClicked(button.bounds().centerX(), button.bounds().centerY(), 0);
+        screen.mouseReleased(button.bounds().centerX(), button.bounds().centerY(), 0);
+        check(!popover.isOpen() && closed[0] == 1 && under[0] == 0, "outside click only closes the popover");
+        check(screen.focusForTest() == button, "closing gives the focus back");
+
+        var menu = new ContextMenu(200, 60, OverlayDemos.menuItems(value -> chosen[0] = value));
+        screen.showOverlay(menu);
+        screen.keyPressed(GLFW.GLFW_KEY_DOWN, 0, 0);
+        screen.keyPressed(GLFW.GLFW_KEY_ENTER, 0, 0);
+        check(chosen[0].equals("Duplicate") && screen.overlays().isEmpty(), "menu runs an item from the keyboard and closes");
+        screen.showOverlay(menu);
+        Bounds paste = menu.itemBounds(2);
+        chosen[0] = "";
+        screen.mouseClicked(paste.centerX(), paste.centerY(), 0);
+        screen.mouseReleased(paste.centerX(), paste.centerY(), 0);
+        check(chosen[0].isEmpty() && menu.isOpen(), "disabled item does nothing");
+        check(menu.tooltipAt(paste.centerX(), paste.centerY()).lines().get(0).getString().contains("copied"), "disabled item says why");
+        for (int i = 0; i < 2; i++) screen.keyPressed(GLFW.GLFW_KEY_DOWN, 0, 0);
+        check(menu.highlightedIndex() == 5, "arrows skip separators: " + menu.highlightedIndex());
+        screen.keyPressed(GLFW.GLFW_KEY_UP, 0, 0);
+        screen.keyPressed(GLFW.GLFW_KEY_RIGHT, 0, 0);
+        var submenu = menu.openSubmenu();
+        check(submenu != null && submenu.highlightedIndex() == 0 && submenu.bounds().x() >= menu.itemBounds(4).right(), "right arrow opens the submenu beside its item");
+        screen.keyPressed(GLFW.GLFW_KEY_ESCAPE, 0, 0);
+        check(!submenu.isOpen() && menu.isOpen() && screen.focusForTest() == menu, "Escape closes only the submenu");
+        Bounds align = menu.itemBounds(4);
+        screen.mouseClicked(align.centerX(), align.centerY(), 0);
+        screen.mouseReleased(align.centerX(), align.centerY(), 0);
+        Bounds left = menu.openSubmenu().itemBounds(0);
+        screen.mouseClicked(left.centerX(), left.centerY(), 0);
+        screen.mouseReleased(left.centerX(), left.centerY(), 0);
+        check(chosen[0].equals("Left") && screen.overlays().isEmpty(), "submenu item closes the whole menu");
+
+        screen.showOverlay(menu);
+        long start = System.nanoTime();
+        menu.render(new UiContext(graphics, font, UiTheme.DARK, 1, 1, width, height, start));
+        menu.render(new UiContext(graphics, font, UiTheme.DARK, align.centerX(), align.centerY(), width, height, start + 1_000_000));
+        check(menu.highlightedIndex() == 4 && menu.openSubmenu() == null, "passing over an item does not open its submenu");
+        menu.render(new UiContext(graphics, font, UiTheme.DARK, align.centerX(), align.centerY(), width, height, start + 300_000_000L));
+        check(menu.openSubmenu() != null, "resting on an item opens its submenu");
+        menu.close();
+        check(screen.overlays().isEmpty(), "closing a menu closes its submenu");
+
+        int[] opened = {0};
+        var right = root.addAt(new UiComponent() {
+            @Override protected UiSize measureIntrinsic(net.minecraft.client.gui.Font f, UiTheme t, int w, int h) { return new UiSize(50, 50); }
+            @Override public boolean mouseClicked(double x, double y, int b) { if (b == 1) opened[0]++; return b == 1; }
+        }, new Bounds(10, 200, 50, 50));
+        root.layout(font, UiTheme.DARK, new Bounds(0, 0, width, height));
+        screen.showOverlay(menu);
+        screen.mouseClicked(right.bounds().centerX(), right.bounds().centerY(), 1);
+        check(opened[0] == 1 && !menu.isOpen(), "right click outside closes the menu and reaches the screen");
+
+        var tall = new ArrayList<ContextMenu.Item>();
+        for (int i = 0; i < 80; i++) tall.add(ContextMenu.Item.action(Component.literal("Entry " + i), () -> { }));
+        var longMenu = new ContextMenu(20, 20, tall);
+        screen.showOverlay(longMenu);
+        screen.keyPressed(GLFW.GLFW_KEY_END, 0, 0);
+        check(longMenu.bounds().bottom() <= height && longMenu.itemBounds(79).bottom() <= longMenu.bounds().bottom(), "a menu taller than the screen scrolls to its last item");
+        screen.showModal(new Modal(Component.literal("Dialog"), new Label(Component.literal("Text"))));
+        check(screen.overlays().isEmpty() && screen.modal() != null, "a dialog closes the menus");
+        screen.showOverlay(menu);
+        screen.keyPressed(GLFW.GLFW_KEY_ESCAPE, 0, 0);
+        check(screen.modal() != null && !menu.isOpen(), "Escape closes the overlay before the dialog");
+        screen.showOverlay(menu);
+        screen.removed();
+        check(!menu.isOpen(), "leaving the screen closes its overlays");
     }
 
     private void workshopChecks(GuiGraphics graphics){
