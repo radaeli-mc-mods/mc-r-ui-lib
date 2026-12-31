@@ -24,7 +24,7 @@ R-Ui Lib is a library: it adds no standalone screens, items, or blocks. You see 
 **Give each screen familiar ways to make choices and see what happened.**
 
 - Use buttons, toggles, sliders, text fields, dropdowns, and segmented choices.
-- Show dialogs, tooltips, and toast notifications.
+- Show dialogs, popovers, context menus, tooltips, and toast notifications.
 - Selectable cards can contain their own interactive controls.
 
 ### Item selection
