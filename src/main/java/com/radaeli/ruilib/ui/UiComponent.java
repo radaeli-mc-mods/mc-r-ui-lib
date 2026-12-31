@@ -162,6 +162,11 @@ public abstract class UiComponent {
         return false;
     }
 
+    /** True when the focused component uses Tab itself. Shift and Tab still leaves it. */
+    public boolean capturesTab() {
+        return false;
+    }
+
     /** True when the focused component reads letters as text, so the screen must not treat them as shortcuts. */
     public boolean capturesTyping() {
         return false;
