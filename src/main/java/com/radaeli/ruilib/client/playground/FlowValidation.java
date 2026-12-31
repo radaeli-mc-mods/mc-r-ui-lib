@@ -183,6 +183,10 @@ final class FlowValidation extends UiScreen {
         frames();
         editing();
         keyboard();
+        tidy();
+        branches();
+        minimap();
+        if (name.equals("dark-gui1-own1") || name.equals("brass-gui2-own2")) large();
         panels();
         states();
         done = true;
@@ -516,7 +520,7 @@ final class FlowValidation extends UiScreen {
         Bounds first = canvas.nodeArea(noted.find(FlowKind.TANK).id);
         click(first.x() + 30 * canvas.zoom(), first.y() + 6 * canvas.zoom(), RIGHT);
         picture("menu", -1000, -1000);
-        choose("Duplicate");
+        choose(Component.translatable("r_ui_lib.graph.duplicate").getString());
         verify(noted.size() == 5, "the right button has a menu for a node");
         canvas.clearSelection();
         press(3, 3, LEFT);
@@ -568,7 +572,7 @@ final class FlowValidation extends UiScreen {
         key(GLFW.GLFW_KEY_TAB, 0);
         int every = typed.find(FlowKind.EVERY).id, tank = typed.find(FlowKind.TANK).id, remap = typed.find(FlowKind.REMAP).id, tube = typed.find(FlowKind.TUBE).id;
         // The name alone is that of a new tube first; the pin is what tells the one that is there.
-        pick("shown canvas", NodeCanvas.choiceOf(PinRef.input(tube, "value")));
+        pick("shown " + Component.translatable("r_ui_lib.graph.existing").getString(), NodeCanvas.choiceOf(PinRef.input(tube, "value")));
         verify(typed.size() == 4 && java.util.Set.copyOf(typed.wires()).equals(java.util.Set.of(
                 new GraphWire(PinRef.output(every, "then"), PinRef.input(tube, "run")),
                 new GraphWire(PinRef.output(tank, "percent"), PinRef.input(remap, "value")),
@@ -600,6 +604,146 @@ final class FlowValidation extends UiScreen {
         verify(canvas.selected().orElse(0) == tube, "Ctrl and an arrow go to the node at that side");
         canvas.clearSelection();
         picture("keyboard", -1000, -1000);
+    }
+
+    /** Waits for what glides, as nothing here lasts long enough to see it. */
+    private void settle() {
+        long end = System.nanoTime() + 5_000_000_000L;
+        Bounds last = null, now = null;
+        do {
+            last = now;
+            try {
+                Thread.sleep(60);
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+            }
+            frame();
+            now = canvas.nodeArea(1);
+        } while (!now.equals(last) && System.nanoTime() < end);
+    }
+
+    /** The first scene thrown about, and back in order with one key. */
+    private void tidy() {
+        FlowDemo messy = FlowDemo.tank();
+        int every = messy.find(FlowKind.EVERY).id, tank = messy.find(FlowKind.TANK).id, remap = messy.find(FlowKind.REMAP).id, tube = messy.find(FlowKind.TUBE).id;
+        messy.edit(new GraphEdit.Move(java.util.List.of(new GraphEdit.Position(every, 320, 104), new GraphEdit.Position(tank, 200, 40), new GraphEdit.Position(tube, 0, 16)), false));
+        show(messy);
+        settle();
+        picture("messy", -1000, -1000);
+        java.util.List<?> before = messy.nodes();
+        Bounds from = canvas.nodeArea(tube);
+        key(GLFW.GLFW_KEY_T, GLFW.GLFW_MOD_SHIFT | GLFW.GLFW_MOD_ALT);
+        java.util.List<?> after = messy.nodes();
+        verify(!after.equals(before), "Shift, Alt and T tidy up");
+        settle();
+        picture("tidy", -1000, -1000);
+        verify(!canvas.nodeArea(tube).equals(from), "nodes end up where they belong");
+        Bounds a = canvas.nodeArea(every), b = canvas.nodeArea(tube), c = canvas.nodeArea(tank), d = canvas.nodeArea(remap), around = canvas.frameArea(messy.frame().id());
+        verify(a.right() < b.x() && Math.abs(a.y() - b.y()) <= 1 && c.right() < d.x() && d.right() < b.x() && c.y() >= a.bottom(), "what runs is in a line and the readings below it");
+        for (Bounds each : new Bounds[]{a, b, c, d}) verify(each.x() > around.x() && each.right() < around.right() && each.bottom() < around.bottom(), "the frame is around its nodes");
+        for (Bounds each : new Bounds[]{a, b, c, d, around}) verify(each.x() >= 0 && each.y() >= 0 && each.right() <= uiWidth() && each.bottom() <= uiHeight(), "everything is in sight afterwards");
+        command(GLFW.GLFW_KEY_Z);
+        verify(messy.nodes().equals(before), "one Ctrl and Z puts everything back");
+        settle();
+        messy.readOnly = true;
+        canvas.arrange();
+        verify(messy.nodes().equals(before), "nothing is tidied while the graph is read only");
+    }
+
+    /** Two branches, a frame inside the flow, and things that are wrong: how it looks once tidied up. */
+    private void branches() {
+        FlowDemo flow = FlowDemo.states();
+        FlowDemo.Node start = flow.add(FlowKind.EVERY, -400, 500), first = flow.add(FlowKind.LEVER, -300, 600), second = flow.add(FlowKind.TUBE, -200, 700);
+        int sequence = flow.find(FlowKind.SEQUENCE).id, clutch = flow.find(FlowKind.CLUTCH).id;
+        flow.edit(new GraphEdit.Connect(new GraphWire(PinRef.output(start.id, "then"), PinRef.input(sequence, "run"))));
+        flow.edit(new GraphEdit.Connect(new GraphWire(PinRef.output(clutch, "then"), PinRef.input(first.id, "run"))));
+        flow.edit(new GraphEdit.Connect(new GraphWire(PinRef.output(sequence, "s2"), PinRef.input(second.id, "run"))));
+        FlowDemo.Node scale = flow.add(FlowKind.REMAP, 500, 500);
+        flow.edit(new GraphEdit.Connect(new GraphWire(PinRef.output(flow.find(FlowKind.LEVER).id, "position"), PinRef.input(scale.id, "value"))));
+        flow.edit(new GraphEdit.Connect(new GraphWire(PinRef.output(scale.id, "result"), PinRef.input(second.id, "value"))));
+        show(flow);
+        canvas.arrange();
+        settle();
+        picture("branches", -1000, -1000);
+        verify(canvas.nodeArea(second.id).y() >= canvas.nodeArea(clutch).bottom(), "the second branch goes below the first");
+    }
+
+    private void minimap() {
+        FlowDemo wide = FlowDemo.tank();
+        show(wide);
+        verify(canvas.minimapArea() == null, "there is no map while everything is in sight");
+        FlowDemo.Node far = wide.add(FlowKind.CLUTCH, 4000, 1600);
+        canvas.fit();
+        frame();
+        while (canvas.zoom() < 1) canvas.zoomBy(1);
+        frame();
+        Bounds map = canvas.minimapArea();
+        verify((map != null) == (uiWidth() >= 336 && uiHeight() >= 140), "the map shows when something is out of sight, if there is room");
+        if (map == null) return;
+        picture("minimap", -1000, -1000);
+        // The graph is much wider than it is tall, so it takes the whole width of the map, around its middle.
+        click(map.right() - 5, map.centerY() + 20, LEFT);
+        verify(inSight(far.id), "a click on the map goes there");
+        verify(canvas.selection().isEmpty() && wide.size() == 5, "and touches nothing behind it");
+        map = canvas.minimapArea();
+        double before = canvas.canvasTransform().x();
+        press(map.right() - 8, map.bottom() - 8, LEFT);
+        move(map.right() - 28, map.bottom() - 8, LEFT);
+        double after = canvas.canvasTransform().x();
+        release(map.right() - 28, map.bottom() - 8, LEFT);
+        verify(after > before + 100, "dragging on the map moves the view");
+        double zoom = canvas.zoom();
+        wheel(map.centerX(), map.centerY(), -1);
+        verify(canvas.zoom() < zoom, "the wheel over the map zooms");
+    }
+
+    private boolean inSight(int id) {
+        Bounds at = canvas.nodeArea(id);
+        return at.x() < uiWidth() && at.right() > 0 && at.y() < uiHeight() && at.bottom() > 0;
+    }
+
+    /** How long a frame of a big graph takes to build, at each zoom. Only written down: the computer decides. */
+    private void large() {
+        // The background of the game is part of every frame, and here it is drawn without a graphics card.
+        show(new FlowDemo());
+        StringBuilder times = new StringBuilder("empty canvas: ").append(measure(null));
+        FlowDemo many = FlowDemo.large(200);
+        many.frozen = 203L;
+        verify(many.size() == 200 && many.wires().size() == 400, "the big flow has 200 nodes and 400 wires");
+        show(many);
+        while (canvas.zoom() > 0.26) {
+            double before = canvas.zoom();
+            canvas.zoomBy(-1);
+            if (canvas.zoom() == before) break;
+        }
+        frame();
+        picture("large", -1000, -1000);
+        double last = 0;
+        while (canvas.zoom() != last) {
+            last = canvas.zoom();
+            long seen = many.nodes().stream().filter(node -> inSight(node.id())).count();
+            times.append(String.format(java.util.Locale.ROOT, "zoom %.2f, %d nodes in sight: ", last, seen)).append(measure(many));
+            canvas.zoomBy(1);
+        }
+        try {
+            java.nio.file.Files.writeString(folder.resolve(name + "-large.txt"), times);
+        } catch (java.io.IOException failed) {
+            throw new java.io.UncheckedIOException(failed);
+        }
+    }
+
+    private String measure(FlowDemo live) {
+        // The first frames cut every text.
+        for (int i = 0; i < 5; i++) frame();
+        long[] took = new long[21];
+        for (int i = 0; i < took.length; i++) {
+            if (live != null) live.frozen = 203L + i;
+            long start = System.nanoTime();
+            frame();
+            took[i] = System.nanoTime() - start;
+        }
+        java.util.Arrays.sort(took);
+        return String.format(java.util.Locale.ROOT, "middle %.2f ms, slowest %.2f ms%n", took[10] / 1e6, took[20] / 1e6);
     }
 
     /** The panels of the full screen example, on a screen of their own size. */

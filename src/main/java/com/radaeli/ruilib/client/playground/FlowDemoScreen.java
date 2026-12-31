@@ -21,7 +21,7 @@ final class FlowDemoScreen extends UiScreen {
     private static final String[][] KEYS = {{"Tab", "add after, or connect"}, {"Enter", "go into the pins"}, {"Ctrl+arrow", "go to a node"},
             {"Arrows", "move the selection"}, {"Shift+click", "add to the selection"}, {"Ctrl+A", "select everything"},
             {"Ctrl+Z / Ctrl+Y", "undo, redo"}, {"Ctrl+C / X / V / D", "copy, cut, paste, duplicate"}, {"Delete", "delete"},
-            {"Ctrl+G", "put in a frame"}, {"F2", "write"}, {"1 / 2", "show all, selection"}, {"[ / ]", "fold the panels"}};
+            {"Ctrl+G", "put in a frame"}, {"Shift+Alt+T", "tidy up"}, {"F2", "write"}, {"1 / 2", "show all, selection"}, {"[ / ]", "fold the panels"}, {"#", "try 200 nodes"}};
 
     private final Screen parent;
     private final NodeCanvas canvas;
@@ -39,6 +39,10 @@ final class FlowDemoScreen extends UiScreen {
         SidePanels panels = (SidePanels) root();
         shortcuts().bind(Shortcut.character('['), Component.literal("Fold the nodes"), () -> panels.left().setFolded(!panels.left().isFolded()));
         shortcuts().bind(Shortcut.character(']'), Component.literal("Fold the keys"), () -> panels.right().setFolded(!panels.right().isFolded()));
+        shortcuts().bind(Shortcut.character('#'), Component.literal("Try 200 nodes"), () -> {
+            FlowDemo large = FlowDemo.large(200);
+            canvas.setGraph(large, large);
+        });
     }
 
     /** What can be added at the left, the keys at the right, as wide as they were the last time. */
