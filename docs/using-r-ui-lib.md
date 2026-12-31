@@ -172,6 +172,64 @@ bottom edge, and `Tabs` opens the tab the pointer rests on. The tree may be
 rebuilt during a drag, since the screen keeps the payload; read it with
 `draggedPayload()`.
 
+## Menus, popovers and shortcuts
+
+`UiScreen` and `UiContainerScreen` stack overlays above the root and the dialog
+(since 0.16.0). The top one has the keyboard, Escape closes it, and a click
+outside closes them all. Nothing under an open overlay takes input.
+
+```java
+showOverlay(new ContextMenu(mouseX, mouseY, List.of(
+        Item.action(Component.literal("Duplicate"), this::duplicate)
+                .withIcon(UiIcons.PLUS).withShortcut(Shortcut.command(GLFW.GLFW_KEY_D)),
+        Item.action(Component.literal("Paste"), this::paste)
+                .disabled(Component.literal("Nothing was copied yet")),
+        Item.SEPARATOR,
+        Item.submenu(Component.literal("Align"), alignItems))));
+
+showOverlay(new Popover(button, content).setSide(UiPlacement.Side.RIGHT));
+
+shortcuts().bind(Shortcut.command(GLFW.GLFW_KEY_D), Component.literal("Duplicate"), this::duplicate);
+```
+
+A right click outside closes a menu and still reaches the screen, so the next
+menu opens with one click. `ShortcutMap.bind` fails when a combination is taken.
+Shortcuts are silent while a text field, a dialog or an overlay has the keyboard;
+`whileTyping()` lets one through in a text field. For a sign such as `?`, whose
+key depends on the keyboard, use `Shortcut.character('?')`. A screen that
+replaces `render` calls `renderOverlays(context)` last. For another kind of
+overlay, extend `UiOverlay`.
+
+## Scale and zoom
+
+A screen that needs a fixed amount of room overrides `uiPixelScale` (since
+0.16.0) and returns the physical pixels per unit, whatever the GUI scale is.
+Lay out `uiWidth()` by `uiHeight()`; the fields `width` and `height`, and vanilla
+widgets, keep GUI units. Components, dialogs, overlays, toasts and tooltips
+follow the scale. An item's vanilla tooltip keeps the scale of the game.
+
+```java
+@Override
+protected int uiPixelScale(int windowWidth, int windowHeight) {
+    return Math.max(1, Math.min(windowWidth / 640, windowHeight / 360));
+}
+```
+
+Inside a component, `UiTransform` moves and scales content and brings the pointer
+back to its coordinates. Cut it with `UiClip`, not `GuiGraphics.enableScissor`,
+which ignores the pose:
+
+```java
+try (UiClip clip = UiClip.push(context, bounds())) {
+    context.graphics().pose().pushPose();
+    view.applyTo(context.graphics().pose());
+    content.render(context.withPointer(view.toInnerX(context.mouseX()), view.toInnerY(context.mouseY())));
+    context.graphics().pose().popPose();
+}
+```
+
+`UiQuads` draws many solid shapes, such as a wire or a grid, in one call.
+
 ## Scrolling lists
 
 While its content is taller than the viewport, `ScrollView` keeps the scrollbar
