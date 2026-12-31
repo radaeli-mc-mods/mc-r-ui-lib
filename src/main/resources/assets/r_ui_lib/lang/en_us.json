@@ -15,5 +15,19 @@
   "r_ui_lib.graph.no_outputs": "This node has no outputs",
   "r_ui_lib.graph.next": "Add the next step",
   "r_ui_lib.graph.insert": "Insert a node on the wire",
-  "r_ui_lib.graph.remove_wire": "Remove the wire"
+  "r_ui_lib.graph.remove_wire": "Remove the wire",
+  "r_ui_lib.graph.search": "Search nodes...",
+  "r_ui_lib.graph.recent": "Recent",
+  "r_ui_lib.graph.none_fits": "No node fits here",
+  "r_ui_lib.graph.none_found": "Nothing with that name",
+  "r_ui_lib.graph.existing": "On the canvas",
+  "r_ui_lib.graph.copy": "Copy",
+  "r_ui_lib.graph.cut": "Cut",
+  "r_ui_lib.graph.paste": "Paste",
+  "r_ui_lib.graph.duplicate": "Duplicate",
+  "r_ui_lib.graph.delete": "Delete",
+  "r_ui_lib.graph.frame": "Put in a frame",
+  "r_ui_lib.graph.edit_text": "Edit text",
+  "r_ui_lib.panel.fold": "Fold panel",
+  "r_ui_lib.panel.open": "Open %s"
 }
