@@ -7,6 +7,7 @@ import com.radaeli.ruilib.ui.graph.GraphEdit;
 import com.radaeli.ruilib.ui.graph.GraphField;
 import com.radaeli.ruilib.ui.graph.GraphFrame;
 import com.radaeli.ruilib.ui.graph.GraphHandler;
+import com.radaeli.ruilib.ui.graph.GraphLayout;
 import com.radaeli.ruilib.ui.graph.GraphNode;
 import com.radaeli.ruilib.ui.graph.GraphNote;
 import com.radaeli.ruilib.ui.graph.GraphPin;
@@ -109,6 +110,42 @@ final class FlowDemo implements GraphView, GraphHandler {
         flow.join(PinRef.output(sequence.id, "s1"), PinRef.input(clutch.id, "run"));
         flow.join(PinRef.output(lever.id, "gone"), PinRef.input(clutch.id, "powered"));
         flow.changed();
+        return flow;
+    }
+
+    /** Many small flows, for measuring: 200 nodes and close to 400 wires when asked for 200. */
+    static FlowDemo large(int count) {
+        FlowDemo flow = new FlowDemo();
+        while (flow.size() + 10 <= count) {
+            Node every = flow.add(FlowKind.EVERY, 0, 0);
+            Node tank = flow.add(FlowKind.TANK, 0, 0);
+            Node tubes = flow.add(FlowKind.TUBE, 0, 0);
+            flow.join(PinRef.output(every.id, "then"), PinRef.input(tubes.id, "run"));
+            PinRef last = PinRef.output(tank.id, "percent");
+            for (int i = 0; i < 3; i++) {
+                Node remap = flow.add(FlowKind.REMAP, 0, 0);
+                flow.join(last, PinRef.input(remap.id, "value"));
+                last = PinRef.output(remap.id, "result");
+            }
+            flow.join(last, PinRef.input(tubes.id, "value"));
+            Node before = tubes;
+            for (int i = 0; i < 4; i++) {
+                Node next = flow.add(i % 2 == 0 ? FlowKind.CLUTCH : FlowKind.TUBE, 0, 0);
+                flow.join(PinRef.output(before.id, "then"), PinRef.input(next.id, "run"));
+                flow.join(i % 2 == 0 ? PinRef.output(tank.id, "low") : last, PinRef.input(next.id, i % 2 == 0 ? "powered" : "value"));
+                before = next;
+            }
+            tank.all = true;
+        }
+        // The canvas draws what it is given, even two wires on one input, so the rest go across the flows.
+        List<Node> tanks = flow.nodes.values().stream().filter(node -> node.kind == FlowKind.TANK).toList();
+        List<Node> remaps = flow.nodes.values().stream().filter(node -> node.kind == FlowKind.REMAP).toList();
+        for (int i = 0; flow.wires.size() < count * 2; i++) {
+            flow.wires.add(new GraphWire(PinRef.output(tanks.get(i % tanks.size()).id, i % 2 == 0 ? "amount" : "percent"),
+                    PinRef.input(remaps.get((i * 7 + 3) % remaps.size()).id, "value")));
+        }
+        flow.edit(GraphLayout.arrange(flow, Set.of()));
+        flow.undo.clear();
         return flow;
     }
 
@@ -320,22 +357,12 @@ final class FlowDemo implements GraphView, GraphHandler {
     public void edit(GraphEdit edit) {
         remember(edit.group());
         if (edit instanceof GraphEdit.Move move) {
-            for (GraphEdit.Position to : move.positions()) {
-                Node node = nodes.get(to.id());
-                if (node != null) {
-                    node.x = to.x();
-                    node.y = to.y();
-                }
-                frames.replaceAll(frame -> frame.id() != to.id() ? frame
-                        : new GraphFrame(frame.id(), to.x(), to.y(), frame.width(), frame.height(), frame.title(), frame.color()));
-                notes.replaceAll(note -> note.id() != to.id() ? note
-                        : new GraphNote(note.id(), to.x(), to.y(), note.width(), note.height(), note.text(), note.color()));
-            }
+            move.positions().forEach(this::move);
         } else if (edit instanceof GraphEdit.Resize size) {
-            frames.replaceAll(frame -> frame.id() != size.id() ? frame
-                    : new GraphFrame(frame.id(), frame.x(), frame.y(), size.width(), size.height(), frame.title(), frame.color()));
-            notes.replaceAll(note -> note.id() != size.id() ? note
-                    : new GraphNote(note.id(), note.x(), note.y(), size.width(), size.height(), note.text(), note.color()));
+            resize(size);
+        } else if (edit instanceof GraphEdit.Arrange arrange) {
+            arrange.positions().forEach(this::move);
+            arrange.sizes().forEach(this::resize);
         } else if (edit instanceof GraphEdit.SetText set) {
             frames.replaceAll(frame -> frame.id() != set.id() ? frame
                     : new GraphFrame(frame.id(), frame.x(), frame.y(), frame.width(), frame.height(), text(set.text()), frame.color()));
@@ -369,6 +396,25 @@ final class FlowDemo implements GraphView, GraphHandler {
             if (action.action().equals("point")) node.missing = false;
         }
         changed();
+    }
+
+    private void move(GraphEdit.Position to) {
+            Node node = nodes.get(to.id());
+            if (node != null) {
+                node.x = to.x();
+                node.y = to.y();
+            }
+            frames.replaceAll(frame -> frame.id() != to.id() ? frame
+                    : new GraphFrame(frame.id(), to.x(), to.y(), frame.width(), frame.height(), frame.title(), frame.color()));
+            notes.replaceAll(note -> note.id() != to.id() ? note
+                    : new GraphNote(note.id(), to.x(), to.y(), note.width(), note.height(), note.text(), note.color()));
+    }
+
+    private void resize(GraphEdit.Resize size) {
+        frames.replaceAll(frame -> frame.id() != size.id() ? frame
+                : new GraphFrame(frame.id(), frame.x(), frame.y(), size.width(), size.height(), frame.title(), frame.color()));
+        notes.replaceAll(note -> note.id() != size.id() ? note
+                : new GraphNote(note.id(), note.x(), note.y(), size.width(), size.height(), note.text(), note.color()));
     }
 
     @Override

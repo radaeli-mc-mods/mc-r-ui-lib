@@ -27,6 +27,7 @@ public class FlowDemoTest {
         GraphWire level = new GraphWire(PinRef.output(tank, "percent"), PinRef.input(remap, "value"));
         return List.of(
                 new GraphEdit.Move(List.of(new Position(tank, 8, 8), new Position(frame, 0, 0), new Position(note, 16, 0)), false),
+                new GraphEdit.Arrange(List.of(new Position(tank, 0, 96)), List.of(new GraphEdit.Resize(frame, 320, 160))),
                 new GraphEdit.Resize(frame, 200, 100), new GraphEdit.Resize(note, 200, 100),
                 new GraphEdit.SetText(frame, "Tank"), new GraphEdit.SetText(note, "Hello"),
                 new GraphEdit.Disconnect(level), new GraphEdit.Connect(new GraphWire(PinRef.output(tank, "amount"), PinRef.input(remap, "value"))),
