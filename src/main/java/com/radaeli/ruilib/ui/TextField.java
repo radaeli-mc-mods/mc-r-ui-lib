@@ -34,6 +34,11 @@ public class TextField extends UiComponent {
         if (editBox != null) editBox.setValue(this.value);
     }
 
+    /** Selects the whole text, so that typing replaces it. Needs a laid out field. */
+    public void selectAll() {
+        if (editBox != null) editBox.selectEverything();
+    }
+
     public void setMaxLength(int maxLength) {
         if (maxLength < 0) throw new IllegalArgumentException("maxLength cannot be negative");
         this.maxLength = maxLength;
