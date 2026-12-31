@@ -429,8 +429,9 @@ final class UiHost {
             return Reply.TAKEN;
         }
         if (focusedComponent != null && !focusedComponent.isEnabled()) clearFocus();
-        if (keyCode == GLFW.GLFW_KEY_TAB) {
-            moveFocus((modifiers & GLFW.GLFW_MOD_SHIFT) != 0);
+        boolean backwards = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0;
+        if (keyCode == GLFW.GLFW_KEY_TAB && (backwards || focusedComponent == null || !focusedComponent.capturesTab())) {
+            moveFocus(backwards);
             return Reply.TAKEN;
         }
         if (focusedComponent != null && focusedComponent.keyPressed(keyCode, scanCode, modifiers)) return Reply.TAKEN;

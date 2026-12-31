@@ -4,7 +4,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 
 /** Text input specialized for search queries. */
-public final class SearchField extends TextField {
+public class SearchField extends TextField {
     public SearchField() {
         this(Component.literal("Search..."));
     }
