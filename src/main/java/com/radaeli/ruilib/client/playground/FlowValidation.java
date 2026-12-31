@@ -2,12 +2,23 @@ package com.radaeli.ruilib.client.playground;
 
 import com.radaeli.ruilib.ui.Bounds;
 import com.radaeli.ruilib.ui.ContextMenu;
+import com.radaeli.ruilib.ui.Label;
+import com.radaeli.ruilib.ui.Shortcut;
+import com.radaeli.ruilib.ui.SidePanel;
+import com.radaeli.ruilib.ui.SidePanels;
 import com.radaeli.ruilib.ui.UiOverlay;
 import com.radaeli.ruilib.ui.UiScreen;
 import com.radaeli.ruilib.ui.UiTheme;
 import com.radaeli.ruilib.ui.UiTransform;
+import com.radaeli.ruilib.ui.UiView;
+import com.radaeli.ruilib.ui.graph.GraphEdit;
+import com.radaeli.ruilib.ui.graph.GraphFrame;
+import com.radaeli.ruilib.ui.graph.GraphNote;
 import com.radaeli.ruilib.ui.graph.GraphWire;
 import com.radaeli.ruilib.ui.graph.NodeCanvas;
+import com.radaeli.ruilib.ui.graph.NodeChoice;
+import com.radaeli.ruilib.ui.graph.NodePalette;
+import com.radaeli.ruilib.ui.graph.NodePicker;
 import com.radaeli.ruilib.ui.graph.PinRef;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
@@ -18,6 +29,8 @@ import java.util.function.BiConsumer;
 
 /** Builds the first scene of the flow editor with the mouse alone, tries every gesture, and takes pictures. */
 final class FlowValidation extends UiScreen {
+    /** Stands for the Shift key of a real keyboard. */
+    private static boolean shift;
     private static final int LEFT = 0;
     private static final int RIGHT = 1;
     private static final int MIDDLE = 2;
@@ -44,7 +57,10 @@ final class FlowValidation extends UiScreen {
     static FlowValidation of(UiTheme theme, int ownScale, Path folder, String name, BiConsumer<Boolean, String> check) {
         FlowDemo flow = new FlowDemo();
         flow.frozen = 203L;
-        return new FlowValidation(flow, FlowDemo.canvas(flow), theme, ownScale, folder, name, check);
+        NodeCanvas canvas = new NodeCanvas(flow, flow) {
+            @Override protected boolean shiftDown() { return shift; }
+        };
+        return new FlowValidation(flow, canvas, theme, ownScale, folder, name, check);
     }
 
     boolean done() { return done; }
@@ -135,6 +151,13 @@ final class FlowValidation extends UiScreen {
 
     private void choose(String label) {
         UiOverlay top = overlays().isEmpty() ? null : overlays().get(overlays().size() - 1);
+        if (top instanceof NodePicker picker) {
+            for (NodeChoice choice : picker.choices()) {
+                if (!choice.label().getString().equals(label)) continue;
+                click(picker.choiceArea(choice.id()));
+                return;
+            }
+        }
         verify(top instanceof ContextMenu, "a menu opens to choose " + label);
         ContextMenu menu = (ContextMenu) top;
         for (int i = 0; i < menu.items().size(); i++) {
@@ -158,6 +181,9 @@ final class FlowValidation extends UiScreen {
         fields();
         wires();
         frames();
+        editing();
+        keyboard();
+        panels();
         states();
         done = true;
     }
@@ -332,7 +358,7 @@ final class FlowValidation extends UiScreen {
         frame(middleX, middleY);
         press(middleX - 7 * canvas.zoom(), middleY, LEFT);
         release(middleX - 7 * canvas.zoom(), middleY, LEFT);
-        verify(overlays().size() == 1 && ((ContextMenu) overlays().get(0)).items().size() == 1, "the plus on a wire offers only what fits between");
+        verify(overlays().size() == 1 && ((NodePicker) overlays().get(0)).choices().size() == 1, "the plus on a wire offers only what fits between");
         keyPressed(GLFW.GLFW_KEY_ESCAPE, 0, 0);
 
         FlowDemo.Node remap = flow.find(FlowKind.REMAP);
@@ -384,6 +410,257 @@ final class FlowValidation extends UiScreen {
         other.mouseDragged(x + 33 * at.scale(), y - 900, LEFT, 0, 0);
         other.mouseReleased(x + 33 * at.scale(), y - 900, LEFT);
         verify(whole.frame().width() == 568 && whole.frame().height() == 32 && tank.x == 40, "the corner of a frame resizes it, down to a limit");
+    }
+
+    private void key(int key, int modifiers) {
+        keyPressed(key, 0, modifiers);
+        frame();
+    }
+
+    private void command(int key) { key(key, Shortcut.command(key).modifiers()); }
+
+    private void show(FlowDemo shown) {
+        shown.frozen = 203L;
+        canvas.setGraph(shown, shown);
+        frame();
+    }
+
+    /** Selecting, copying, deleting and undoing. The gestures go to a canvas of its own, large enough for every screen. */
+    private void editing() {
+        FlowDemo whole = FlowDemo.tank();
+        whole.frozen = 203L;
+        NodeCanvas other = new NodeCanvas(whole, whole) {
+            @Override protected boolean shiftDown() { return shift; }
+        };
+        other.layout(font, theme(), new Bounds(0, 0, 900, 500));
+        other.nodeArea(1);
+        other.mouseScrolled(1, 1, 0, 0.5);
+        UiTransform at = other.canvasTransform();
+        var start = whole.nodes();
+        int every = whole.find(FlowKind.EVERY).id, tank = whole.find(FlowKind.TANK).id, remap = whole.find(FlowKind.REMAP).id, tube = whole.find(FlowKind.TUBE).id;
+
+        pull(other, at, 330, 60, 170, 190);
+        verify(other.selection().equals(java.util.Set.of(remap)), "a lasso selects what it touches, and the frame only when whole");
+        shift = true;
+        tap(other, at, 40, 10);
+        verify(other.selection().equals(java.util.Set.of(every, remap)), "Shift adds to the selection");
+        tap(other, at, 40, 10);
+        verify(other.selection().equals(java.util.Set.of(remap)), "Shift takes away from the selection");
+        tap(other, at, 40, 10);
+        shift = false;
+        pull(other, at, 40, 10, 40, 26);
+        verify(whole.find(FlowKind.EVERY).y == 16 && whole.find(FlowKind.REMAP).y == 88 && whole.find(FlowKind.TANK).y == 72, "the selection moves together");
+        tap(other, at, 40, 26);
+        verify(other.selection().equals(java.util.Set.of(every)), "a click without a drag keeps only what it hit");
+        whole.undo();
+        verify(whole.nodes().equals(start), "one undo takes back a whole drag");
+        whole.redo();
+        verify(whole.find(FlowKind.REMAP).y == 88, "redo does it again");
+        whole.undo();
+
+        other.select(java.util.List.of(tank, remap));
+        press(other, GLFW.GLFW_KEY_RIGHT, 0);
+        press(other, GLFW.GLFW_KEY_RIGHT, 0);
+        verify(whole.find(FlowKind.TANK).x == 16 && whole.find(FlowKind.REMAP).x == 200, "arrows move the selection by eight");
+        whole.undo();
+        verify(whole.nodes().equals(start), "arrows in a row are one step");
+
+        int wires = whole.wires().size();
+        press(other, GLFW.GLFW_KEY_C, Shortcut.command(GLFW.GLFW_KEY_C).modifiers());
+        press(other, GLFW.GLFW_KEY_V, Shortcut.command(GLFW.GLFW_KEY_V).modifiers());
+        verify(whole.size() == 6 && whole.wires().size() == wires + 1 && other.selection().size() == 2, "a copy has new nodes, the wire between them, and is selected");
+        press(other, GLFW.GLFW_KEY_X, Shortcut.command(GLFW.GLFW_KEY_X).modifiers());
+        verify(whole.size() == 4 && whole.wires().size() == wires, "cutting takes it away");
+        press(other, GLFW.GLFW_KEY_A, Shortcut.command(GLFW.GLFW_KEY_A).modifiers());
+        verify(other.selection().size() == 6, "everything, with the frame and the note");
+        press(other, GLFW.GLFW_KEY_D, Shortcut.command(GLFW.GLFW_KEY_D).modifiers());
+        verify(whole.size() == 8 && whole.wires().size() == wires * 2 && whole.frames().size() == 2 && whole.notes().size() == 2, "duplicating takes frames and notes too");
+        press(other, GLFW.GLFW_KEY_DELETE, 0);
+        verify(whole.nodes().equals(start) && whole.frames().size() == 1, "Delete removes the selection");
+
+        FlowDemo.Node clutch = whole.add(FlowKind.CLUTCH, 560, 0);
+        whole.edit(new GraphEdit.Connect(new GraphWire(PinRef.output(tube, "then"), PinRef.input(clutch.id, "run"))));
+        other.nodeArea(1);
+        other.select(tube);
+        other.deleteSelection();
+        verify(whole.wires().contains(new GraphWire(PinRef.output(every, "then"), PinRef.input(clutch.id, "run"))), "deleting from the middle joins what is left");
+        whole.undo();
+        other.nodeArea(1);
+        other.select(java.util.List.of(tank, remap));
+        other.frameSelection();
+        GraphFrame made = whole.frames().get(1);
+        Bounds inside = made.bounds();
+        verify(inside.x() == -16 && inside.y() == 56 && inside.right() >= 184 + 128 + 16 && other.selected().orElse(0) == made.id(), "a frame goes around the selection");
+        whole.readOnly = true;
+        var before = whole.nodes();
+        press(other, GLFW.GLFW_KEY_DELETE, 0);
+        press(other, GLFW.GLFW_KEY_RIGHT, 0);
+        press(other, GLFW.GLFW_KEY_Z, Shortcut.command(GLFW.GLFW_KEY_Z).modifiers());
+        press(other, GLFW.GLFW_KEY_V, Shortcut.command(GLFW.GLFW_KEY_V).modifiers());
+        verify(whole.nodes().equals(before) && whole.frames().size() == 2, "the keyboard changes nothing while it is read only");
+
+        FlowDemo noted = FlowDemo.tank();
+        show(noted);
+        GraphNote note = noted.notes().get(0);
+        canvas.reveal(note.id());
+        frame();
+        Bounds paper = canvas.frameArea(note.id());
+        click(paper);
+        click(paper);
+        verify(overlays().size() == 1, "a double click on a note writes on it");
+        type("Tank to tube");
+        key(GLFW.GLFW_KEY_ENTER, 0);
+        verify(noted.notes().get(0).text().getString().equals("Tank to tube"), "the note keeps what was typed");
+        canvas.fit();
+        frame();
+        Bounds first = canvas.nodeArea(noted.find(FlowKind.TANK).id);
+        click(first.x() + 30 * canvas.zoom(), first.y() + 6 * canvas.zoom(), RIGHT);
+        picture("menu", -1000, -1000);
+        choose("Duplicate");
+        verify(noted.size() == 5, "the right button has a menu for a node");
+        canvas.clearSelection();
+        press(3, 3, LEFT);
+        move(uiWidth() * 0.6, uiHeight() * 0.6, LEFT);
+        picture("lasso", uiWidth() * 0.6, uiHeight() * 0.6);
+        key(GLFW.GLFW_KEY_ESCAPE, 0);
+        verify(canvas.selection().isEmpty(), "Escape gives up a lasso");
+        release(uiWidth() * 0.6, uiHeight() * 0.6, LEFT);
+    }
+
+    private static void press(NodeCanvas canvas, int key, int modifiers) { canvas.keyPressed(key, 0, modifiers); }
+
+    /** In coordinates of the graph. */
+    private static void pull(NodeCanvas canvas, UiTransform at, double x0, double y0, double x1, double y1) {
+        canvas.mouseClicked(at.toOuterX(x0), at.toOuterY(y0), LEFT);
+        canvas.mouseDragged(at.toOuterX(x1), at.toOuterY(y1), LEFT, 0, 0);
+        canvas.mouseReleased(at.toOuterX(x1), at.toOuterY(y1), LEFT);
+    }
+
+    private static void tap(NodeCanvas canvas, UiTransform at, double x, double y) {
+        canvas.mouseClicked(at.toOuterX(x), at.toOuterY(y), LEFT);
+        canvas.mouseReleased(at.toOuterX(x), at.toOuterY(y), LEFT);
+    }
+
+    private void pick(String query, String id) {
+        verify(!overlays().isEmpty() && overlays().get(0) instanceof NodePicker, "Tab opens the search");
+        type(query);
+        NodePicker picker = (NodePicker) overlays().get(0);
+        verify(picker.highlighted() != null && picker.highlighted().id().equals(id), "typing " + query + " finds " + id);
+        if (query.equals("remap")) picture("picker", -1000, -1000);
+        key(GLFW.GLFW_KEY_ENTER, 0);
+    }
+
+    /** Scene 1 again, without touching the mouse. */
+    private void keyboard() {
+        FlowDemo typed = new FlowDemo();
+        show(typed);
+        focusComponent(canvas);
+        key(GLFW.GLFW_KEY_TAB, 0);
+        pick("every", "EVERY");
+        key(GLFW.GLFW_KEY_TAB, 0);
+        picture("search", -1000, -1000);
+        pick("tube", "TUBE");
+        key(GLFW.GLFW_KEY_ESCAPE, 0);
+        key(GLFW.GLFW_KEY_TAB, 0);
+        pick("tank", "TANK");
+        key(GLFW.GLFW_KEY_TAB, 0);
+        pick("remap", "REMAP");
+        key(GLFW.GLFW_KEY_TAB, 0);
+        int every = typed.find(FlowKind.EVERY).id, tank = typed.find(FlowKind.TANK).id, remap = typed.find(FlowKind.REMAP).id, tube = typed.find(FlowKind.TUBE).id;
+        // The name alone is that of a new tube first; the pin is what tells the one that is there.
+        pick("shown canvas", NodeCanvas.choiceOf(PinRef.input(tube, "value")));
+        verify(typed.size() == 4 && java.util.Set.copyOf(typed.wires()).equals(java.util.Set.of(
+                new GraphWire(PinRef.output(every, "then"), PinRef.input(tube, "run")),
+                new GraphWire(PinRef.output(tank, "percent"), PinRef.input(remap, "value")),
+                new GraphWire(PinRef.output(remap, "result"), PinRef.input(tube, "value")))), "scene 1 is built with the keyboard alone");
+        verify(canvas.selected().orElse(0) == tube, "the node a wire went to is selected");
+        Bounds shown = canvas.nodeArea(tube);
+        verify(shown.x() >= 0 && shown.y() >= 0 && shown.x() < uiWidth() && shown.y() < uiHeight(), "what is selected is in sight");
+        java.util.List<Bounds> cards = typed.nodes().stream().map(node -> canvas.nodeArea(node.id())).toList();
+        for (int i = 0; i < cards.size(); i++) {
+            for (int j = 0; j < i; j++) {
+                Bounds a = cards.get(i), b = cards.get(j);
+                verify(a.x() >= b.right() || b.x() >= a.right() || a.y() >= b.bottom() || b.y() >= a.bottom(), "nodes added with the keyboard do not overlap");
+            }
+        }
+        key(GLFW.GLFW_KEY_ENTER, 0);
+        verify(canvas.pinCursor() != null && canvas.pinCursor().pin().equals("then"), "Enter goes into the pins");
+        key(GLFW.GLFW_KEY_LEFT, 0);
+        key(GLFW.GLFW_KEY_DOWN, 0);
+        verify(canvas.pinCursor().equals(PinRef.input(tube, "value")), "arrows choose a pin");
+        key(GLFW.GLFW_KEY_DELETE, 0);
+        verify(typed.wires().size() == 2, "Delete on a pin removes its wire");
+        command(GLFW.GLFW_KEY_Z);
+        verify(typed.wires().size() == 3, "Ctrl and Z bring it back");
+        canvas.fit();
+        frame();
+        key(GLFW.GLFW_KEY_ESCAPE, 0);
+        canvas.select(every);
+        key(GLFW.GLFW_KEY_RIGHT, Shortcut.command(GLFW.GLFW_KEY_A).modifiers());
+        verify(canvas.selected().orElse(0) == tube, "Ctrl and an arrow go to the node at that side");
+        canvas.clearSelection();
+        picture("keyboard", -1000, -1000);
+    }
+
+    /** The panels of the full screen example, on a screen of their own size. */
+    private void panels() {
+        FlowDemo empty = FlowDemo.tank();
+        UiView[] holder = {null};
+        NodeCanvas other = new NodeCanvas(empty, empty) {
+            @Override protected UiView view() { return holder[0]; }
+        };
+        NodePalette palette = new NodePalette(other).setChoices(empty.everything());
+        int[] changes = {0};
+        SidePanel nodes = new SidePanel(Component.literal("Nodes"), palette).setOnChange(() -> changes[0]++);
+        SidePanels all = new SidePanels(nodes, other, new SidePanel(Component.literal("Keys"), new Label(Component.literal("Tab"))).setFolded(true));
+        UiScreen screen = new UiScreen(Component.literal("Panels"), all, theme()) {
+            @Override protected int uiPixelScale(int width, int height) { return ownScale; }
+        };
+        holder[0] = screen;
+        var minecraft = net.minecraft.client.Minecraft.getInstance();
+        screen.init(minecraft, width, height);
+        Runnable draw = () -> {
+            graphics.flush();
+            com.mojang.blaze3d.systems.RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, false);
+            screen.render(graphics, -1000, -1000, 0);
+        };
+        draw.run();
+        verify(nodes.bounds().width() == Math.min(130, Math.max(80, uiWidth() / 3)) && other.bounds().x() == nodes.bounds().right(), "the canvas gets the room the panels leave");
+        Bounds from = palette.choiceArea("CLUTCH");
+        UiTransform own = uiTransform();
+        double x = own.toOuterX(from.x() + 30), y = own.toOuterY(from.centerY());
+        double toX = own.toOuterX(other.bounds().x() + 40), toY = own.toOuterY(other.bounds().bottom() - 30);
+        screen.mouseClicked(x, y, LEFT);
+        screen.mouseDragged(x + 30, y, LEFT, 30, 0);
+        screen.mouseDragged(toX, toY, LEFT, 0, 0);
+        graphics.flush();
+        com.mojang.blaze3d.systems.RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, false);
+        screen.render(graphics, (int) toX, (int) toY, 0);
+        UiLayoutShots.save(graphics, folder.resolve(name + "-panels.png")).close();
+        screen.mouseReleased(toX, toY, LEFT);
+        verify(empty.find(FlowKind.CLUTCH) != null, "a node dragged from the palette lands on the canvas");
+        Bounds landed = other.nodeArea(empty.find(FlowKind.CLUTCH).id);
+        verify(landed.contains(own.toInnerX(toX), own.toInnerY(toY)), "it lands under the pointer");
+        from = palette.choiceArea("SEQUENCE");
+        x = own.toOuterX(from.x() + 30);
+        y = own.toOuterY(from.centerY());
+        screen.mouseClicked(x, y, LEFT);
+        screen.mouseReleased(x, y, LEFT);
+        verify(empty.find(FlowKind.SEQUENCE) != null, "a click in the palette adds too");
+        int width = nodes.bounds().width();
+        double edgeX = own.toOuterX(nodes.bounds().right() - 0.5), edgeY = own.toOuterY(uiHeight() / 2.0);
+        screen.mouseClicked(edgeX, edgeY, LEFT);
+        screen.mouseDragged(own.toOuterX(nodes.bounds().right() - 20.5), edgeY, LEFT, 0, 0);
+        screen.mouseReleased(own.toOuterX(nodes.bounds().right() - 20.5), edgeY, LEFT);
+        draw.run();
+        verify(Math.abs(nodes.bounds().width() - Math.max(80, width - 20)) <= 1 && changes[0] == 1, "the edge of a panel changes its width");
+        Bounds kept = other.nodeArea(empty.find(FlowKind.TUBE).id);
+        Bounds fold = nodes.buttonArea();
+        screen.mouseClicked(own.toOuterX(fold.centerX()), own.toOuterY(fold.centerY()), LEFT);
+        screen.mouseReleased(own.toOuterX(fold.centerX()), own.toOuterY(fold.centerY()), LEFT);
+        draw.run();
+        verify(nodes.isFolded() && nodes.bounds().width() < 20 && changes[0] == 2, "its button folds it");
+        verify(Math.abs(other.nodeArea(empty.find(FlowKind.TUBE).id).x() - kept.x()) <= 1, "the graph stays in place when a panel folds");
     }
 
     private void states() {
