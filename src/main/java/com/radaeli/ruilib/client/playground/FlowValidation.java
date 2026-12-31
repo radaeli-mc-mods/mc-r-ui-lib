@@ -300,6 +300,26 @@ final class FlowValidation extends UiScreen {
         click(uiWidth() - 3, uiHeight() - 3, LEFT);
         verify(overlays().isEmpty() && remap.numbers.get("in_max") == 100, "a click outside takes the number");
 
+        double far = canvas.zoom();
+        canvas.zoomBy(2);
+        frame();
+        bring(FlowKind.REMAP);
+        Bounds number = canvas.fieldArea(remap.id, "in_max");
+        click(number);
+        Bounds editor = overlays().get(0).bounds();
+        double times = Math.max(1, canvas.zoom());
+        verify(canvas.zoom() > far && editor.width() >= number.width() && editor.height() >= Math.max(number.height(), 13 * times), "the editor is as large as the node");
+        type("90");
+        press(editor.x() + 21 * times, editor.centerY(), LEFT);
+        move(editor.x() + 5 * times, editor.centerY(), LEFT);
+        release(editor.x() + 5 * times, editor.centerY(), LEFT);
+        picture("editing-near", -1000, -1000);
+        type("100");
+        keyPressed(GLFW.GLFW_KEY_ENTER, 0, 0);
+        verify(remap.numbers.get("in_max") == 100, "the pointer selects what it covers in the editor");
+        while (canvas.zoom() > far) canvas.zoomBy(-1);
+        frame();
+
         bring(FlowKind.EVERY);
         FlowDemo.Node every = flow.find(FlowKind.EVERY);
         Bounds ticks = canvas.fieldArea(every.id, "ticks");
@@ -512,7 +532,9 @@ final class FlowValidation extends UiScreen {
         click(paper);
         click(paper);
         verify(overlays().size() == 1, "a double click on a note writes on it");
+        verify(overlays().get(0).bounds().height() >= paper.height(), "the old text of the note is hidden");
         type("Tank to tube");
+        picture("writing", -1000, -1000);
         key(GLFW.GLFW_KEY_ENTER, 0);
         verify(noted.notes().get(0).text().getString().equals("Tank to tube"), "the note keeps what was typed");
         canvas.fit();
@@ -768,6 +790,11 @@ final class FlowValidation extends UiScreen {
             com.mojang.blaze3d.systems.RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, false);
             screen.render(graphics, -1000, -1000, 0);
         };
+        FlowDemoScreen whole = new FlowDemoScreen(this, theme());
+        whole.init(minecraft, width, height);
+        var window = minecraft.getWindow();
+        double pixels = whole.uiTransform().scale() * window.getGuiScale();
+        verify(pixels == Math.min(window.getGuiScale(), Math.min(window.getWidth() / 600, window.getHeight() / 320)), "the full screen editor follows the GUI scale while there is room");
         draw.run();
         verify(nodes.bounds().width() == Math.min(130, Math.max(80, uiWidth() / 3)) && other.bounds().x() == nodes.bounds().right(), "the canvas gets the room the panels leave");
         Bounds from = palette.choiceArea("CLUTCH");

@@ -924,9 +924,9 @@ public class NodeCanvas extends UiComponent implements DropTarget {
         UiView screen = view();
         Area area = frames.get(id);
         if (screen == null || area == null || graph.readOnly()) return;
-        Bounds at = placed().toOuter(area.note ? new Bounds(area.x, area.y, area.width, 19) : titleBar(area));
+        Bounds at = placed().toOuter(area.note ? area.bounds() : titleBar(area));
         Bounds over = new Bounds(at.x(), at.y(), Math.max(area.note ? 180 : 120, at.width()), at.height());
-        screen.showOverlay(new FieldEditor(area.text.getString(), area.note ? 200 : 48, over, text -> !text.isBlank(),
+        screen.showOverlay(new FieldEditor(area.text.getString(), area.note ? 200 : 48, over, view.scale(), text -> !text.isBlank(),
                 text -> handler.edit(new GraphEdit.SetText(id, text.strip()))));
     }
 
@@ -1026,7 +1026,7 @@ public class NodeCanvas extends UiComponent implements DropTarget {
         GraphField field = slot.field();
         Bounds over = slotArea(cards.get(node), slot);
         if (field.options().isEmpty()) {
-            screen.showOverlay(FieldEditor.number(field, over, value -> handler.edit(new GraphEdit.SetNumber(node, field.id(), value))));
+            screen.showOverlay(FieldEditor.number(field, over, view.scale(), value -> handler.edit(new GraphEdit.SetNumber(node, field.id(), value))));
             return;
         }
         List<ContextMenu.Item> items = new ArrayList<>();

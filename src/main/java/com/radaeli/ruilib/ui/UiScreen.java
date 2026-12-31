@@ -58,6 +58,19 @@ public class UiScreen extends UiPlatformScreen implements UiView {
         return 0;
     }
 
+    /**
+     * The GUI scale of the game, lowered while less than this many units fit in the window. For
+     * {@link #uiPixelScale}, in a screen that needs room but should still grow with the player's setting.
+     */
+    protected static int guiScaleWithRoom(int windowWidth, int windowHeight, int minWidth, int minHeight) {
+        return withRoom((int) Math.round(Minecraft.getInstance().getWindow().getGuiScale()), windowWidth, windowHeight, minWidth, minHeight);
+    }
+
+    static int withRoom(int guiScale, int windowWidth, int windowHeight, int minWidth, int minHeight) {
+        if (minWidth <= 0 || minHeight <= 0) throw new IllegalArgumentException("The room must be positive");
+        return Math.max(1, Math.min(guiScale, Math.min(windowWidth / minWidth, windowHeight / minHeight)));
+    }
+
     private void updateScale() {
         Window window = Minecraft.getInstance().getWindow();
         int wanted = uiPixelScale(window.getWidth(), window.getHeight());
