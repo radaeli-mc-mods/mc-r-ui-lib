@@ -59,6 +59,7 @@ public final class UiPlaygroundScreen extends UiScreen {
             new BuiltInLayout("data", "Data — Data components"),
             new BuiltInLayout("status", "Status — Status components"),
             new BuiltInLayout("scroll", "Scroll — Scroll components"),
+            new BuiltInLayout("overlays", "Overlays — Menus, popovers and zoom"),
             new BuiltInLayout("workshop-showcase", "Workshop — Reference composition")),
             new BuiltInLayout("create", "Create — Redstone Link frequency"));
     private static final List<PaletteCategory> PALETTE_CATEGORIES = withCreate(List.of(
@@ -69,7 +70,8 @@ public final class UiPlaygroundScreen extends UiScreen {
             new PaletteCategory("Data", List.of("selectablecard", "itemcard", "itemslot", "itemgrid", "table", "tabs", "itempreview",
                     "curvechart", "inventory")),
             new PaletteCategory("Status", List.of("progressbar", "radial", "modal-demo", "toast-demo")),
-            new PaletteCategory("Scroll", List.of("scroll", "clip", "hscroll"))),
+            new PaletteCategory("Scroll", List.of("scroll", "clip", "hscroll")),
+            new PaletteCategory("Overlays", List.of("popover", "contextmenu", "zoomclip"))),
             new PaletteCategory("Create", List.of("frequencyslots")));
 
     /** Create-only entries exist only when Create is installed; without it the playground never offers them. */
@@ -392,6 +394,7 @@ public final class UiPlaygroundScreen extends UiScreen {
         renderClosingModal(context);
         if (modal() != null) modal().render(context);
         renderCarriedItem(graphics, mouseX, mouseY);
+        if(!overlays().isEmpty()){renderOverlays(context);return;}
         var select=openSelect();
         if(select!=null){graphics.pose().pushPose();graphics.pose().translate(0,0,400);select.renderPopup(context);graphics.pose().popPose();}
         if(select!=null&&select.popupContains(mouseX,mouseY)){
@@ -535,6 +538,10 @@ public final class UiPlaygroundScreen extends UiScreen {
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         markPointerInput();
         if(openSelect()!=null)return super.mouseClicked(mouseX,mouseY,button);
+        if (!overlays().isEmpty()) {
+            super.mouseClicked(mouseX, mouseY, button);
+            if (!overlays().isEmpty() || button != GLFW.GLFW_MOUSE_BUTTON_RIGHT) return true;
+        }
         if (modal() != null) return super.mouseClicked(mouseX, mouseY, button);
         if (handleToastClick(mouseX, mouseY, button)) {
             clearPreviewFocus();
@@ -602,6 +609,11 @@ public final class UiPlaygroundScreen extends UiScreen {
     private boolean previewMouseClicked(double mouseX, double mouseY, int button) {
         UiComponent target = canvas.hitTest(mouseX, mouseY);
         clearPreviewFocus();
+        PlaygroundNode node = button == GLFW.GLFW_MOUSE_BUTTON_RIGHT ? nodeAt(mouseX, mouseY) : null;
+        if (node != null && node.type.equals("contextmenu")) {
+            showOverlay(new com.radaeli.ruilib.ui.ContextMenu(mouseX, mouseY, OverlayDemos.menuItems(this::overlayChoice)));
+            return true;
+        }
         // Inventory picker: UiScreen owns carrying, click-then-click, drag-and-drop and shift-click.
         if (target instanceof com.radaeli.ruilib.ui.InventoryGrid
                 || target instanceof com.radaeli.ruilib.ui.ItemSlot && isCarryingItem()) {
@@ -622,7 +634,7 @@ public final class UiPlaygroundScreen extends UiScreen {
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (modal() != null) return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        if (modal() != null || !overlays().isEmpty()) return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
         if (panningPreview && button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
             int currentX = (int) mouseX;
             int currentY = (int) mouseY;
@@ -664,7 +676,7 @@ public final class UiPlaygroundScreen extends UiScreen {
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (modal() != null) return super.mouseReleased(mouseX, mouseY, button);
+        if (modal() != null || !overlays().isEmpty()) return super.mouseReleased(mouseX, mouseY, button);
         if (previewMode && isCarryingItem()) return super.mouseReleased(mouseX, mouseY, button);
         if (panningPreview && button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
             panningPreview = false;
@@ -702,7 +714,7 @@ public final class UiPlaygroundScreen extends UiScreen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (modal() != null) return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        if (modal() != null || !overlays().isEmpty()) return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
         if (!previewMode && inPalette(mouseX, mouseY) && scrollY != 0) {
             paletteScrollOffset = clamp(paletteScrollOffset - (int) Math.signum(scrollY),
                     0, maxPaletteScrollOffset());
@@ -714,7 +726,7 @@ public final class UiPlaygroundScreen extends UiScreen {
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         markKeyboardInput();
-        if (modal() != null) return super.keyPressed(keyCode, scanCode, modifiers);
+        if (modal() != null || !overlays().isEmpty()) return super.keyPressed(keyCode, scanCode, modifiers);
         if (previewMode) {
             if (keyCode == GLFW.GLFW_KEY_TAB) {
                 movePreviewFocus((modifiers & GLFW.GLFW_MOD_SHIFT) != 0);
@@ -733,7 +745,7 @@ public final class UiPlaygroundScreen extends UiScreen {
 
     @Override
     public boolean charTyped(char codePoint, int modifiers) {
-        if (modal() != null) return super.charTyped(codePoint, modifiers);
+        if (modal() != null || !overlays().isEmpty()) return super.charTyped(codePoint, modifiers);
         if (previewMode && focusedPreviewComponent != null
                 && focusedPreviewComponent.charTyped(codePoint, modifiers)) return true;
         return super.charTyped(codePoint, modifiers);
@@ -870,6 +882,8 @@ public final class UiPlaygroundScreen extends UiScreen {
                 document.root, rebuiltMap, node -> {
                     clickCount++;
                     if(node.type.equals("modal-demo")){showModalDemo();return;}
+                    if(node.type.equals("popover")){showOverlay(OverlayDemos.popover(componentMap.get(node),this::overlayChoice));return;}
+                    if(node.type.equals("contextmenu")){showOverlay(new com.radaeli.ruilib.ui.ContextMenu(componentMap.get(node).bounds(),OverlayDemos.menuItems(this::overlayChoice)));return;}
                     if(node.type.equals("toast-demo")){toastHost().info(Component.literal("Workshop notification"));return;}
                     if (node.type.equals("itemcard")) {
                         if (node.parent != null && node.parent.type.equals("itemgrid")) {
@@ -916,6 +930,8 @@ public final class UiPlaygroundScreen extends UiScreen {
         rebuiltMap.put(document.root, canvas);
         return rebuiltMap;
     }
+
+    private void overlayChoice(String choice) { status = "Escolhido: " + choice; }
 
     private void applyPreviewPan(int deltaX, int deltaY) {
         if (deltaX == 0 && deltaY == 0) return;

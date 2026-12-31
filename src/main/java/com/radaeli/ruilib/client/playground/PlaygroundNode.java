@@ -57,6 +57,8 @@ final class PlaygroundNode {
         switch (type) {
             case "select" -> {node.text="First,Second,Third";node.width=140;node.height=20;}
             case "modal-demo", "toast-demo" -> {node.text=type.equals("modal-demo")?"Open dialog":"Show notification";node.width=130;node.height=20;}
+            case "popover", "contextmenu" -> {node.text=type.equals("popover")?"Open popover":"Open menu";node.width=130;node.height=20;}
+            case "zoomclip" -> {node.text="Zoomed content";node.width=240;node.height=110;}
             case "infobox" -> { node.text="Help"; node.width=12; node.height=12; }
             case "inventory" -> { node.text="Inventory picker"; node.width=200; node.height=44; }
             case "label" -> {
