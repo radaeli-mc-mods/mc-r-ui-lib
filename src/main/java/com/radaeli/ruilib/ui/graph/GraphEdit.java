@@ -26,6 +26,16 @@ public sealed interface GraphEdit {
     record Resize(int id, int width, int height) implements GraphEdit {
     }
 
+    /** The graph, or part of it, was tidied up. Nodes, frames and notes move, and frames change size, all in one step. */
+    record Arrange(List<Position> positions, List<Resize> sizes) implements GraphEdit {
+        public Arrange {
+            positions = List.copyOf(positions);
+            sizes = List.copyOf(sizes);
+        }
+
+        public boolean isEmpty() { return positions.isEmpty() && sizes.isEmpty(); }
+    }
+
     /** New title of a frame, or text of a note. */
     record SetText(int id, String text) implements GraphEdit {
     }

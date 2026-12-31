@@ -45,7 +45,7 @@ import java.util.Set;
  *
  * <p>With the keyboard: Tab adds after the selected node, or connects it to one that is there; Enter goes into
  * its pins, where the arrows choose one; Ctrl and an arrow goes to the node on that side. Arrows alone move the
- * selection. Copying, deleting, undoing and framing use the usual keys.
+ * selection. Copying, deleting, undoing and framing use the usual keys, and Shift, Alt and T tidy up.
  */
 public class NodeCanvas extends UiComponent implements DropTarget {
     /** What positions are rounded to. */
@@ -69,14 +69,17 @@ public class NodeCanvas extends UiComponent implements DropTarget {
 
     private static final long DOUBLE_CLICK_MILLIS = 350;
     private static final int RECENT = 8;
+    private static final Shortcut ARRANGE = Shortcut.key(GLFW.GLFW_KEY_T).withShift().withAlt();
     private static final String EXISTING = "\0pin:";
 
-    private enum Drag { NONE, VIEW, MOVE, RESIZE, WIRE, LASSO }
+    private enum Drag { NONE, VIEW, MINIMAP, MOVE, RESIZE, WIRE, LASSO }
 
     private static final class WireShape {
         final GraphWire wire;
         final GraphPin pin;
         WireGeometry geometry;
+        /** When it last ran, or 0. */
+        long firedAt;
 
         WireShape(GraphWire wire, GraphPin pin) {
             this.wire = wire;
@@ -118,6 +121,10 @@ public class NodeCanvas extends UiComponent implements DropTarget {
 
     /** A wire dropped in the open, shown while the player chooses what goes there. */
     private record Loose(PinRef pin, double x, double y) {
+    }
+
+    /** Things on the way from where they were to where the graph has them now. */
+    private record Glide(Map<Integer, Bounds> from, Map<Integer, Bounds> to, long start) {
     }
 
     private final UiQuads quads = new UiQuads();
@@ -175,6 +182,10 @@ public class NodeCanvas extends UiComponent implements DropTarget {
     private final Map<PinRef, Component> refusals = new HashMap<>();
     private final Map<PinRef, NodeCard.PinLook> looks = new HashMap<>();
     private Loose loose;
+    private Glide glide;
+    private boolean minimap = true;
+    /** While its map is dragged, so that it does not change under the pointer. */
+    private Minimap heldMap;
 
     public NodeCanvas(GraphView graph, GraphHandler handler) {
         this.graph = Objects.requireNonNull(graph, "graph");
@@ -190,6 +201,7 @@ public class NodeCanvas extends UiComponent implements DropTarget {
     /** Shows another graph, fitted to the canvas. */
     public void setGraph(GraphView graph) {
         cancel();
+        glide = null;
         this.graph = Objects.requireNonNull(graph, "graph");
         read = false;
         cards.clear();
@@ -200,6 +212,15 @@ public class NodeCanvas extends UiComponent implements DropTarget {
     /** Colors of its own; null, the default, takes them from the theme. */
     public NodeCanvas setStyle(GraphStyle style) {
         this.style = style;
+        return this;
+    }
+
+    /**
+     * Whether a map of the whole graph shows in the lower right corner while part of it is out of sight.
+     * It does unless told otherwise. A canvas too small for it never shows it.
+     */
+    public NodeCanvas setMinimap(boolean minimap) {
+        this.minimap = minimap;
         return this;
     }
 
@@ -214,6 +235,7 @@ public class NodeCanvas extends UiComponent implements DropTarget {
         if (read && revision == graph.revision()) return;
         read = true;
         revision = graph.revision();
+        glide = null;
         Map<Integer, NodeCard> before = new HashMap<>(cards);
         cards.clear();
         for (GraphNode node : graph.nodes()) {
@@ -236,7 +258,10 @@ public class NodeCanvas extends UiComponent implements DropTarget {
             if (pin == null || to == null || to.node.pin(wire.to().pin(), false) == null) continue;
             WireShape shape = new WireShape(wire, pin);
             WireShape old = shapes.get(wire);
-            if (old != null) shape.geometry = old.geometry;
+            if (old != null) {
+                shape.geometry = old.geometry;
+                shape.firedAt = old.firedAt;
+            }
             wires.add(shape);
             linked.add(wire.from());
             linked.add(wire.to());
@@ -333,26 +358,37 @@ public class NodeCanvas extends UiComponent implements DropTarget {
         if (!fitWanted || bounds().width() == 0) return;
         fitWanted = false;
         sync();
-        boolean some = fitSelection && !selection.isEmpty();
-        int left = Integer.MAX_VALUE, top = left, right = Integer.MIN_VALUE, bottom = right;
-        List<Bounds> all = new ArrayList<>();
-        for (NodeCard card : cards.values()) if (!some || selection.contains(card.node.id())) all.add(card.bounds());
-        for (Area area : frames.values()) if (!some || selection.contains(area.id)) all.add(withTitle(area));
-        for (Bounds each : all) {
-            left = Math.min(left, each.x());
-            top = Math.min(top, each.y());
-            right = Math.max(right, each.right());
-            bottom = Math.max(bottom, each.bottom());
-        }
+        Bounds shown = content(fitSelection && !selection.isEmpty());
         int normal = ZoomSteps.nearest(steps, 1);
-        if (all.isEmpty()) {
+        if (shown == null) {
             setView(new UiTransform(40, 40, steps[normal]));
             return;
         }
         int step = normal;
-        while (step > 0 && ((right - left + 44) * steps[step] > bounds().width() || (bottom - top + 48) * steps[step] > bounds().height())) step--;
-        setView(new UiTransform((bounds().width() - (right - left) * steps[step]) / 2 - left * steps[step],
-                (bounds().height() - (bottom - top) * steps[step]) / 2 - top * steps[step], steps[step]));
+        while (step > 0 && ((shown.width() + 44) * steps[step] > bounds().width() || (shown.height() + 48) * steps[step] > bounds().height())) step--;
+        double x = (shown.x() + shown.right()) / 2.0, y = (shown.y() + shown.bottom()) / 2.0;
+        setView(new UiTransform(bounds().width() / 2.0 - x * steps[step], bounds().height() / 2.0 - y * steps[step], steps[step]));
+    }
+
+    /** What everything takes, or only the selection; null when there is nothing. */
+    private Bounds content(boolean selected) {
+        int left = Integer.MAX_VALUE, top = left, right = Integer.MIN_VALUE, bottom = right;
+        for (NodeCard card : cards.values()) {
+            if (selected && !selection.contains(card.node.id())) continue;
+            left = Math.min(left, card.x);
+            top = Math.min(top, card.y);
+            right = Math.max(right, card.x + card.width());
+            bottom = Math.max(bottom, card.y + card.height());
+        }
+        for (Area area : frames.values()) {
+            if (selected && !selection.contains(area.id)) continue;
+            Bounds at = withTitle(area);
+            left = Math.min(left, at.x());
+            top = Math.min(top, at.y());
+            right = Math.max(right, at.right());
+            bottom = Math.max(bottom, at.bottom());
+        }
+        return left > right ? null : new Bounds(left, top, right - left, bottom - top);
     }
 
     private static Bounds withTitle(Area area) {
@@ -404,6 +440,111 @@ public class NodeCanvas extends UiComponent implements DropTarget {
         pixels = now;
         steps = ZoomSteps.of(now);
         setView(view.zoomedTo(steps[ZoomSteps.nearest(steps, view.scale())], bounds().width() / 2.0, bounds().height() / 2.0));
+    }
+
+    // Minimap
+
+    private Minimap map() {
+        if (heldMap != null) return heldMap;
+        return minimap ? Minimap.of(content(false), bounds(), placed()) : null;
+    }
+
+    private boolean overMap(double x, double y) {
+        Minimap map = map();
+        return map != null && map.area.contains(x, y);
+    }
+
+    /** Where the minimap is on the screen, or null while it does not show. */
+    public Bounds minimapArea() {
+        fitIfWanted();
+        sync();
+        Minimap map = map();
+        return map == null ? null : map.area;
+    }
+
+    /** Takes hold of the part in sight; anywhere else, that place comes to the middle first. */
+    private void pressMap(Minimap map) {
+        double x = map.map.toInnerX(startX), y = map.map.toInnerY(startY);
+        if (x < map.left || y < map.top || x > map.right || y > map.bottom) {
+            setView(new UiTransform(bounds().width() / 2.0 - x * view.scale(), bounds().height() / 2.0 - y * view.scale(), view.scale()));
+        }
+        heldMap = map;
+        startView = view;
+        drag = Drag.MINIMAP;
+    }
+
+    // Tidying up
+
+    /**
+     * Gives the selection a tidy place, or the whole graph when less than two are selected, as one
+     * {@link GraphEdit.Arrange}. {@link GraphLayout} says where things go.
+     */
+    public void arrange() {
+        if (graph.readOnly() || drag != Drag.NONE) return;
+        sync();
+        boolean some = selection.size() > 1 || selection.size() == 1 && !contents(selection.iterator().next()).isEmpty();
+        GraphEdit.Arrange edit = GraphLayout.arrange(graph, some ? selection() : Set.of());
+        if (edit.isEmpty()) return;
+        gliding(() -> handler.edit(edit));
+        if (!some) {
+            Bounds all = placed().toOuter(content(false));
+            Bounds room = bounds();
+            if (all.x() < room.x() || all.y() < room.y() || all.right() > room.right() || all.bottom() > room.bottom()) fit();
+        }
+        fitIfWanted();
+        glide(1e-9);
+    }
+
+    /** Whatever this moves goes there little by little, if the theme has transitions. */
+    private void gliding(Runnable change) {
+        sync();
+        endGlide();
+        Map<Integer, Bounds> before = new HashMap<>();
+        for (int id : cards.keySet()) before.put(id, place(id));
+        for (int id : frames.keySet()) before.put(id, place(id));
+        change.run();
+        sync();
+        Map<Integer, Bounds> from = new HashMap<>();
+        Map<Integer, Bounds> to = new HashMap<>();
+        before.forEach((id, old) -> {
+            Bounds now = place(id);
+            if (now == null || now.x() == old.x() && now.y() == old.y() && (cards.containsKey(id) || now.equals(old))) return;
+            from.put(id, old);
+            to.put(id, now);
+        });
+        if (!from.isEmpty()) glide = new Glide(from, to, Util.getNanos());
+    }
+
+    private void glide(double done) {
+        if (glide == null) return;
+        glide.to().forEach((id, to) -> {
+            Bounds from = glide.from().get(id);
+            NodeCard card = cards.get(id);
+            int x = between(from.x(), to.x(), done), y = between(from.y(), to.y(), done);
+            if (card != null) {
+                card.x = x;
+                card.y = y;
+                return;
+            }
+            Area area = frames.get(id);
+            area.x = x;
+            area.y = y;
+            area.width = between(from.width(), to.width(), done);
+            area.height = between(from.height(), to.height(), done);
+        });
+        if (done >= 1) glide = null;
+    }
+
+    private static int between(int from, int to, double done) { return (int) Math.round(from + (to - from) * done); }
+
+    /** Before the player does anything else, everything is where the graph has it. */
+    private void endGlide() { glide(1); }
+
+    private void glide(UiContext context) {
+        if (glide == null) return;
+        double millis = context.theme().tokens().motion().transitionDurationMillis() * 1.5;
+        double done = millis == 0 ? 1 : (Util.getNanos() - glide.start()) / 1e6 / millis;
+        glide(done >= 1 ? 1 : context.theme().tokens().motion().easing().apply(Math.max(0, done)));
     }
 
     // Selection
@@ -688,7 +829,7 @@ public class NodeCanvas extends UiComponent implements DropTarget {
     }
 
     private void hover(double x, double y) {
-        if (drag != Drag.NONE || !bounds().contains(x, y)) {
+        if (drag != Drag.NONE || !bounds().contains(x, y) || overMap(x, y)) {
             hoveredWire = null;
             return;
         }
@@ -713,12 +854,18 @@ public class NodeCanvas extends UiComponent implements DropTarget {
         if (drag != Drag.NONE) return true;
         fitIfWanted();
         sync();
+        endGlide();
         loose = null;
         hover(mouseX, mouseY);
         startX = pointerX = mouseX;
         startY = pointerY = mouseY;
         moved = false;
         dragButton = button;
+        Minimap map = map();
+        if (map != null && map.area.contains(mouseX, mouseY)) {
+            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) pressMap(map);
+            return true;
+        }
         if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE || button == GLFW.GLFW_MOUSE_BUTTON_LEFT && spaceDown()) {
             drag = Drag.VIEW;
             startView = view;
@@ -760,6 +907,7 @@ public class NodeCanvas extends UiComponent implements DropTarget {
                 items.add(item("cut", Shortcut.command(GLFW.GLFW_KEY_X), this::cutSelection));
                 items.add(item("duplicate", Shortcut.command(GLFW.GLFW_KEY_D), this::duplicateSelection));
                 items.add(item("frame", Shortcut.command(GLFW.GLFW_KEY_G), this::frameSelection));
+                if (selection.size() > 1 || !contents(hit.id()).isEmpty()) items.add(item("arrange", ARRANGE, this::arrange));
                 items.add(ContextMenu.Item.SEPARATOR);
                 items.add(item("delete", Shortcut.key(GLFW.GLFW_KEY_DELETE), this::deleteSelection));
             }
@@ -941,7 +1089,7 @@ public class NodeCanvas extends UiComponent implements DropTarget {
         return new GraphPlace(snap(canvasX), snap(canvasY), pin, wire, x, y);
     }
 
-    private static int snap(double value) { return (int) Math.round(value / SNAP) * SNAP; }
+    static int snap(double value) { return (int) Math.round(value / SNAP) * SNAP; }
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
@@ -950,7 +1098,7 @@ public class NodeCanvas extends UiComponent implements DropTarget {
         if (drag == Drag.NONE) return true;
         pointerX = mouseX;
         pointerY = mouseY;
-        double threshold = drag == Drag.VIEW ? 0 : drag == Drag.WIRE ? PULL_THRESHOLD : MOVE_THRESHOLD;
+        double threshold = drag == Drag.VIEW || drag == Drag.MINIMAP ? 0 : drag == Drag.WIRE ? PULL_THRESHOLD : MOVE_THRESHOLD;
         if (!moved && Math.hypot(mouseX - startX, mouseY - startY) < threshold) return true;
         moved = true;
         applyDrag();
@@ -962,6 +1110,10 @@ public class NodeCanvas extends UiComponent implements DropTarget {
         double dy = (pointerY - startY) / view.scale();
         switch (drag) {
             case VIEW -> setView(new UiTransform(startView.x() + pointerX - startX, startView.y() + pointerY - startY, view.scale()));
+            case MINIMAP -> {
+                double by = view.scale() / heldMap.map.scale();
+                setView(new UiTransform(startView.x() - (pointerX - startX) * by, startView.y() - (pointerY - startY) * by, view.scale()));
+            }
             case MOVE -> {
                 // Everything moves by what the first one does, so the distances between them stay.
                 int stepX = snap(starts.get(0).x() + dx) - starts.get(0).x();
@@ -1023,6 +1175,7 @@ public class NodeCanvas extends UiComponent implements DropTarget {
             return true;
         }
         drag = Drag.NONE;
+        heldMap = null;
         if (!moved) {
             if (done == Drag.MOVE && narrows) select(starts.get(0).id());
             return true;
@@ -1049,7 +1202,8 @@ public class NodeCanvas extends UiComponent implements DropTarget {
 
     /** Leaves the drag in progress without changing the graph. */
     private void cancel() {
-        if (drag == Drag.VIEW) view = startView;
+        if (drag == Drag.VIEW || drag == Drag.MINIMAP) view = startView;
+        heldMap = null;
         // What was moved goes back to where the graph has it.
         if (drag == Drag.MOVE || drag == Drag.RESIZE) read = false;
         boolean lasso = drag == Drag.LASSO;
@@ -1069,6 +1223,10 @@ public class NodeCanvas extends UiComponent implements DropTarget {
         int notches = (int) wheel;
         if (notches == 0) return true;
         wheel -= notches;
+        if (overMap(mouseX, mouseY)) {
+            zoomBy(Integer.signum(notches));
+            return true;
+        }
         Hit hit = hitAt(mouseX, mouseY);
         if (drag == Drag.NONE && hit.part() == Part.SLOT && hit.slot().kind() == NodeCard.Kind.FIELD && hit.slot().field().stepper()
                 && selection.contains(hit.id()) && !graph.readOnly()) {
@@ -1087,15 +1245,17 @@ public class NodeCanvas extends UiComponent implements DropTarget {
         }
         fitIfWanted();
         sync();
+        endGlide();
         if (Shortcut.command(GLFW.GLFW_KEY_A).matches(keyCode, modifiers)) selectAll();
         else if (Shortcut.command(GLFW.GLFW_KEY_C).matches(keyCode, modifiers)) copySelection();
         else if (Shortcut.command(GLFW.GLFW_KEY_X).matches(keyCode, modifiers)) cutSelection();
         else if (Shortcut.command(GLFW.GLFW_KEY_V).matches(keyCode, modifiers)) paste();
         else if (Shortcut.command(GLFW.GLFW_KEY_D).matches(keyCode, modifiers)) duplicateSelection();
         else if (Shortcut.command(GLFW.GLFW_KEY_G).matches(keyCode, modifiers)) frameSelection();
-        else if (Shortcut.command(GLFW.GLFW_KEY_Z).matches(keyCode, modifiers)) { if (!graph.readOnly()) handler.undo(); }
+        else if (Shortcut.command(GLFW.GLFW_KEY_Z).matches(keyCode, modifiers)) { if (!graph.readOnly()) gliding(handler::undo); }
         else if (Shortcut.command(GLFW.GLFW_KEY_Y).matches(keyCode, modifiers)
-                || Shortcut.command(GLFW.GLFW_KEY_Z).withShift().matches(keyCode, modifiers)) { if (!graph.readOnly()) handler.redo(); }
+                || Shortcut.command(GLFW.GLFW_KEY_Z).withShift().matches(keyCode, modifiers)) { if (!graph.readOnly()) gliding(handler::redo); }
+        else if (ARRANGE.matches(keyCode, modifiers)) arrange();
         else if (Shortcut.key(GLFW.GLFW_KEY_1).matches(keyCode, modifiers)) fit();
         else if (Shortcut.key(GLFW.GLFW_KEY_2).matches(keyCode, modifiers)) fitSelection();
         else {
@@ -1393,7 +1553,7 @@ public class NodeCanvas extends UiComponent implements DropTarget {
         if (drag == Drag.WIRE) {
             Hit hit = hitAt(mouseX, mouseY);
             if (moved && caught == null && hit.part() == Part.PIN) tip = refusals.get(hit.pin());
-        } else if (drag == Drag.NONE && bounds().contains(mouseX, mouseY)) {
+        } else if (drag == Drag.NONE && bounds().contains(mouseX, mouseY) && !overMap(mouseX, mouseY)) {
             Hit hit = hitAt(mouseX, mouseY);
             NodeCard card = cards.get(hit.id());
             tip = switch (hit.part()) {
@@ -1426,6 +1586,7 @@ public class NodeCanvas extends UiComponent implements DropTarget {
         usePixels(Math.max(1, (int) Math.round(scale)));
         fitIfWanted();
         sync();
+        glide(context);
         UiView screen = view();
         if (loose != null && (screen == null || screen.overlays().isEmpty() || pinCenter(loose.pin()) == null)) loose = null;
         mouseX = context.mouseX();
@@ -1449,11 +1610,44 @@ public class NodeCanvas extends UiComponent implements DropTarget {
                 UiPaint.rect(context, lasso(), UiPaint.withAlpha(colors.selected(), 0.13));
                 UiPaint.outline(context, lasso(), colors.selected());
             }
+            drawMap(context, colors);
         }
     }
 
+    private void drawMap(UiContext context, GraphStyle colors) {
+        // While dragged the map stays, and only the part in sight moves over it.
+        Minimap map = map();
+        if (map == null) return;
+        Bounds area = map.area;
+        UiTransform to = map.map;
+        quads.clear();
+        quads.rect(area.x(), area.y(), area.right(), area.bottom(), colors.border());
+        quads.rect(area.x() + 1, area.y() + 1, area.right() - 1, area.bottom() - 1, colors.background());
+        double pixel = 1.0 / pixels;
+        for (Area each : frames.values()) {
+            double left = to.toOuterX(each.x), top = to.toOuterY(each.y), right = to.toOuterX(each.x + each.width), bottom = to.toOuterY(each.y + each.height);
+            int color = selection.contains(each.id) ? colors.selected() : UiPaint.mixColor(each.color | 0xFF000000, colors.background(), 0.5);
+            quads.rect(left, top, right, bottom, each.note ? color : UiPaint.withAlpha(color, 0.35));
+        }
+        for (NodeCard card : cards.values()) {
+            double left = to.toOuterX(card.x), top = to.toOuterY(card.y);
+            quads.rect(left, top, Math.max(left + 1.5, to.toOuterX(card.x + card.width())), Math.max(top + 1.5, to.toOuterY(card.y + card.height())),
+                    selection.contains(card.node.id()) ? colors.selected() : card.node.iconColor() | 0xFF000000);
+        }
+        UiTransform now = placed();
+        double left = Math.max(area.x() + 1, to.toOuterX(now.toInnerX(bounds().x()))), top = Math.max(area.y() + 1, to.toOuterY(now.toInnerY(bounds().y())));
+        double right = Math.min(area.right() - 1, to.toOuterX(now.toInnerX(bounds().right()))), bottom = Math.min(area.bottom() - 1, to.toOuterY(now.toInnerY(bounds().bottom())));
+        double line = Math.max(1, Math.round(pixels / 2.0)) * pixel;
+        quads.rect(left, top, right, bottom, UiPaint.withAlpha(colors.text(), 0.08));
+        quads.rect(left, top, right, top + line, colors.text());
+        quads.rect(left, bottom - line, right, bottom, colors.text());
+        quads.rect(left, top + line, left + line, bottom - line, colors.text());
+        quads.rect(right - line, top + line, right, bottom - line, colors.text());
+        quads.draw(context);
+    }
+
     private NodeCard.Slot hoveredSlot(UiContext context) {
-        if (drag != Drag.NONE || !bounds().contains(context.mouseX(), context.mouseY())) return null;
+        if (drag != Drag.NONE || !bounds().contains(context.mouseX(), context.mouseY()) || overMap(context.mouseX(), context.mouseY())) return null;
         return hitAt(context.mouseX(), context.mouseY()).slot();
     }
 
@@ -1578,9 +1772,10 @@ public class NodeCanvas extends UiComponent implements DropTarget {
             GraphWire.Look look = graph.look(shape.wire);
             boolean flow = shape.pin.type().flow();
             boolean marked = shape == hoveredWire || shape.wire.equals(selectedWire);
-            double units = marked || look == GraphWire.Look.FIRED && flow ? WirePainter.FIRED : flow ? WirePainter.FLOW : WirePainter.DATA;
+            double glow = flow ? glow(shape, look, context) : 0;
+            double units = marked || glow > 0.5 ? WirePainter.FIRED : flow ? WirePainter.FLOW : WirePainter.DATA;
             double thickness = WirePainter.thickness(units, perUnit);
-            int color = look == GraphWire.Look.ERROR ? colors.error() : look == GraphWire.Look.FIRED && flow ? colors.fired() : shape.pin.type().color();
+            int color = look == GraphWire.Look.ERROR ? colors.error() : UiPaint.mixColor(shape.pin.type().color() | 0xFF000000, colors.fired(), glow);
             double alpha = pulling ? 0.18 : marked ? 1 : look == GraphWire.Look.DIM ? 0.45 : look == GraphWire.Look.DRAFT ? 0.9 : 1;
             color = UiPaint.withAlpha(color, alpha);
             if (look == GraphWire.Look.DRAFT) WirePainter.dashed(quads, geometry, thickness, perUnit, 5, 3, color);
@@ -1588,6 +1783,22 @@ public class NodeCanvas extends UiComponent implements DropTarget {
             else WirePainter.solid(quads, geometry, thickness, perUnit, color);
         }
         quads.draw(context);
+    }
+
+    /**
+     * From 1 when what runs has just gone through the wire, down to 0. A player who asked the game for fewer
+     * flashes gets none, and a theme without transitions has no fading.
+     */
+    private double glow(WireShape shape, GraphWire.Look look, UiContext context) {
+        if (Minecraft.getInstance().options.hideLightningFlash().get()) return 0;
+        long now = Util.getNanos();
+        if (look == GraphWire.Look.FIRED) {
+            shape.firedAt = now;
+            return 1;
+        }
+        double millis = context.theme().tokens().motion().transitionDurationMillis() * 2.0;
+        if (shape.firedAt == 0 || millis == 0) return 0;
+        return Math.max(0, 1 - (now - shape.firedAt) / 1e6 / millis);
     }
 
     private void ghost(PinRef pin, double x, double y, double perUnit) {
