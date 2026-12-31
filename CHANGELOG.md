@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.16.0] - Unreleased
+
+### Added
+
+- Added context menus with icons, shortcut hints, submenus, keyboard control and a reason on items that are turned off.
+- Added popovers that stay beside their control and turn to another side when the screen ends.
+- Added keyboard shortcuts for screens, which stay silent while you type.
+- Added screens that choose their own scale, whatever the GUI scale of the game.
+- Added zoomed content that is cut and clicked in the right place, and a faster way to draw many shapes at once.
+- Added an Overlays example to the development playground.
+
 ## [0.15.0] - 2026-12-24
 
 ### Added
