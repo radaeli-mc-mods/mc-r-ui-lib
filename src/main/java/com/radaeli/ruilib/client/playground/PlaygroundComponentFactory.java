@@ -57,8 +57,9 @@ final class PlaygroundComponentFactory {
             case "label" -> (node.color==0xFFF0F3F7?new Label(Component.literal(node.text)):new Label(Component.literal(node.text),node.color)).setOverflow(node.overflow,node.maxLines);
             case "button" -> new Button(Component.literal(node.text), () -> onButtonClick.accept(node));
             case "select" -> createSelect(node);
-            case "modal-demo", "toast-demo", "popover", "contextmenu" -> new Button(Component.literal(node.text),()->onButtonClick.accept(node));
+            case "modal-demo", "toast-demo", "popover", "contextmenu", "floweditor" -> new Button(Component.literal(node.text),()->onButtonClick.accept(node));
             case "zoomclip" -> new ZoomDemo();
+            case "nodecanvas" -> FlowDemo.canvas(FlowDemo.tank());
             case "inventory" -> createInventory(node);
             case "infobox" -> new com.radaeli.ruilib.ui.InfoBox(Component.literal(node.text));
             case "iconbutton" -> !node.iconName.isBlank()?new IconButton(Component.literal(node.text),com.radaeli.ruilib.ui.UiIcons.valueOf(node.iconName),()->onButtonClick.accept(node)).setSelected(node.selected):!node.iconSymbol.isBlank() ? new IconButton(Component.literal(node.text), IconButton.Symbol.valueOf(node.iconSymbol), () -> onButtonClick.accept(node)) : new IconButton(Component.literal(node.text),

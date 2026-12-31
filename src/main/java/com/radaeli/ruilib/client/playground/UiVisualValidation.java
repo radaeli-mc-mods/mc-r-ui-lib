@@ -23,7 +23,14 @@ final class UiVisualValidation {
     private final Queue<Runnable> steps = new ArrayDeque<>();
     private BooleanSupplier ready = () -> true;
 
+    /** Dark metal and brass, square corners: far from both bundled themes. */
+    private static final UiTheme BRASS = new UiTheme(new UiPalette(0xE6141416, 0xF2262628, 0xFF353535, 0xFF9E6947, 0xFF464647,
+            0xFFF6EDD8, 0xFFB6AEA1, 0xFFCEA05A, 0xFF3B3B3C, 0xFF595858, 0xFF2B2B2B, 0xFF676161, 0xFFF7CB6C, 0x99000000,
+            0xFF8DB86B, 0xFFF7CB6C, 0xFFE5534B), new UiTokens(Insets.all(8), Insets.all(6), 4, 8, 16, Insets.symmetric(10, 5),
+            64, 20, UiTypography.DEFAULT, new UiRadii(0, 0, 0, 0), UiMotion.DEFAULT));
+
     UiVisualValidation(Path output, BiConsumer<Boolean, String> check) {
+        steps.add(() -> FlowValidation.inPlayground(check));
         for (int scale = 1; scale <= 4; scale++) {
             int guiScale = scale;
             for (int own = 0; own <= 3; own++) {
@@ -35,6 +42,19 @@ final class UiVisualValidation {
                         Scene scene = new Scene(theme, ownScale, output.resolve(name + ".png"), check, name);
                         ready = () -> scene.done;
                         Minecraft.getInstance().setScreen(scene);
+                    });
+                }
+            }
+            for (int own = 0; own <= 3; own++) {
+                for (UiTheme theme : List.of(UiTheme.DARK, UiTheme.WORKSHOP, BRASS)) {
+                    // Colors change nothing in the gestures, so the other themes go once.
+                    if (theme != UiTheme.DARK && (own != 2 || scale != 2)) continue;
+                    FlowValidation flow = FlowValidation.of(theme, own, output.resolve("flow"),
+                            label(theme) + "-gui" + scale + "-own" + own, check);
+                    steps.add(() -> {
+                        useGuiScale(guiScale);
+                        ready = flow::done;
+                        Minecraft.getInstance().setScreen(flow);
                     });
                 }
             }
@@ -52,7 +72,7 @@ final class UiVisualValidation {
         }
     }
 
-    private static String label(UiTheme theme) { return theme == UiTheme.DARK ? "dark" : "workshop"; }
+    private static String label(UiTheme theme) { return theme == UiTheme.DARK ? "dark" : theme == BRASS ? "brass" : "workshop"; }
 
     private static void useGuiScale(int scale) {
         Minecraft minecraft = Minecraft.getInstance();
