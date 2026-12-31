@@ -13,7 +13,7 @@ import net.minecraft.client.gui.screens.Screen;
 public record UiJeiProperties(Class<? extends Screen> screenClass, int guiLeft, int guiTop, int guiXSize,
                               int guiYSize, int screenWidth, int screenHeight) implements IGuiProperties {
     public UiJeiProperties(UiScreen screen) {
-        this(screen.getClass(), screen.jeiGuiBounds(), screen.width, screen.height);
+        this(screen.getClass(), screen.toGui(screen.jeiGuiBounds()), screen.width, screen.height);
     }
 
     private UiJeiProperties(Class<? extends Screen> screenClass, Bounds bounds, int screenWidth, int screenHeight) {
@@ -22,7 +22,7 @@ public record UiJeiProperties(Class<? extends Screen> screenClass, int guiLeft, 
 
     /** The handler's answer: null while the screen has no size or content yet, as when it is opening. */
     public static UiJeiProperties of(UiScreen screen) {
-        return snapshot(screen.getClass(), screen.jeiGuiBounds(), screen.width, screen.height);
+        return snapshot(screen.getClass(), screen.toGui(screen.jeiGuiBounds()), screen.width, screen.height);
     }
 
     static UiJeiProperties snapshot(Class<? extends Screen> screenClass, Bounds bounds, int screenWidth,
