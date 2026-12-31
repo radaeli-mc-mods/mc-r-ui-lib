@@ -286,6 +286,24 @@ override `view()` when it lives elsewhere. Colors come from the theme, or from a
 `renamed` for the wires of a copy, `without` and `bridges` for a deletion, so that
 what ran before a deleted node runs what came after it.
 
+### Tidying up and the map
+
+Shift, Alt and T, or `NodeCanvas.arrange()`, gives the selection a tidy place, or the
+whole graph when nothing is selected. It arrives as one `GraphEdit.Arrange`, with new
+positions and new sizes of frames: apply both, and it is one step to undo. Nodes glide
+there, and also when undoing, for as long as the theme's `UiMotion` says.
+`GraphLayout.arrange` gives the same edit without a canvas.
+
+What runs goes from left to right, each branch below the one before; what gives a value
+goes below, at the left of what uses it. Frames keep what is inside them.
+
+While part of the graph is out of sight a map shows in the lower right corner, with the
+nodes in the color of their icons. Drag on it to move the view; `setMinimap(false)`
+takes it away.
+
+A wire whose look is `FIRED` lights up and then fades. It does not flash for players who
+turned on Hide Lightning Flashes in the game's options.
+
 ### Notes, frames and panels
 
 `GraphView.notes` gives pieces of paper with text. A double click on a note or on
