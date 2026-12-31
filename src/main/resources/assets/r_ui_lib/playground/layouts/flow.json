@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "name": "flow-components",
+  "root": {
+    "type": "absolute",
+    "width": 0,
+    "height": 0,
+    "children": [
+      {
+        "type": "label",
+        "text": "Node canvas",
+        "x": 16,
+        "y": 12,
+        "width": 200,
+        "height": 16
+      },
+      {
+        "type": "floweditor",
+        "text": "Open full screen",
+        "x": 16,
+        "y": 34,
+        "width": 130,
+        "height": 20
+      },
+      {
+        "type": "nodecanvas",
+        "text": "Node canvas",
+        "x": 16,
+        "y": 62,
+        "width": 440,
+        "height": 210
+      },
+      {
+        "type": "label",
+        "text": "In Preview: right click adds, pins pull wires, wheel zooms",
+        "x": 16,
+        "y": 278,
+        "width": 440,
+        "height": 12
+      }
+    ]
+  }
+}
