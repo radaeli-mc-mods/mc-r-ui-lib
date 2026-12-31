@@ -202,8 +202,9 @@ overlay, extend `UiOverlay`.
 
 ## Scale and zoom
 
-A screen that needs a fixed amount of room overrides `uiPixelScale` (since
-0.16.0) and returns the physical pixels per unit, whatever the GUI scale is.
+A screen that needs a certain amount of room overrides `uiPixelScale` (since
+0.16.0) and returns the physical pixels per unit. `guiScaleWithRoom` keeps the GUI
+scale the player chose, and lowers it only while that room does not fit.
 Lay out `uiWidth()` by `uiHeight()`; the fields `width` and `height`, and vanilla
 widgets, keep GUI units. Components, dialogs, overlays, toasts and tooltips
 follow the scale. An item's vanilla tooltip keeps the scale of the game.
@@ -211,7 +212,7 @@ follow the scale. An item's vanilla tooltip keeps the scale of the game.
 ```java
 @Override
 protected int uiPixelScale(int windowWidth, int windowHeight) {
-    return Math.max(1, Math.min(windowWidth / 640, windowHeight / 360));
+    return guiScaleWithRoom(windowWidth, windowHeight, 600, 320);
 }
 ```
 

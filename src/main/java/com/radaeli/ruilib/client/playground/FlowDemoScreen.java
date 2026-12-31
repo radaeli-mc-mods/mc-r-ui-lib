@@ -14,7 +14,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
-/** The node canvas on the whole window, at a scale of its own. Escape goes back. */
+/** The node canvas on the whole window, at the GUI scale of the game while it leaves enough room. Escape goes back. */
 final class FlowDemoScreen extends UiScreen {
     private static final int[] WIDTHS = {130, 130};
     private static final boolean[] FOLDED = {false, true};
@@ -72,7 +72,7 @@ final class FlowDemoScreen extends UiScreen {
 
     @Override
     protected int uiPixelScale(int windowWidth, int windowHeight) {
-        return Math.max(1, Math.min(windowWidth / 900, windowHeight / 500));
+        return guiScaleWithRoom(windowWidth, windowHeight, 600, 320);
     }
 
     @Override
