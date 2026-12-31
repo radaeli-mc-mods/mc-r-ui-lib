@@ -230,6 +230,42 @@ try (UiClip clip = UiClip.push(context, bounds())) {
 
 `UiQuads` draws many solid shapes, such as a wire or a grid, in one call.
 
+## Node canvas
+
+`NodeCanvas`, in `com.radaeli.ruilib.ui.graph` (since 0.16.0), shows a graph you
+own and tells you what the player wants to change. It never changes the graph.
+
+- `GraphView` gives nodes, wires and frames. They are read again only when
+  `revision()` changes. `value` and `look` are asked every frame, for what is in
+  sight. `refusal` says why two pins may not be connected, or null.
+- `GraphHandler.edit` receives a `GraphEdit`. Each one is a whole gesture, so it is
+  also one step to undo. A drag is reported once, when it ends.
+- `GraphHandler.addRequested` asks for a new node: in the open, after a pin, or on
+  a wire. Open a menu there, and connect the node you add.
+
+```java
+PinType number = new PinType("number", PinShape.CIRCLE, 0xFF4F8FE0, false);
+
+GraphNode node = GraphNode.at(7, 184, 72, 128)
+        .title(Component.literal("Remap"), Component.literal("Changes the scale"))
+        .row(GraphRow.input(new GraphPin("value", Component.literal("Value"), number)))
+        .row(GraphRow.input(gainPin, GraphField.number("gain", Component.literal("2"), 2.0, 0, 10)))
+        .row(GraphRow.output(new GraphPin("result", Component.literal("Result"), number)))
+        .build();
+
+NodeCanvas canvas = new NodeCanvas(graph, handler);
+```
+
+Ids are unique among nodes and frames. A pin type with `flow` says what runs next:
+its wires are thicker and it may sit in the header. A pin that no longer exists but
+still has a wire stays in the node as `missing`. Reuse the same `UiIcon` object, so
+that equal nodes are not measured again.
+
+The canvas edits fields and shows refusals through the `UiView` on the screen;
+override `view()` when it lives elsewhere. Colors come from the theme, or from a
+`GraphStyle`. Zooms are those at which a unit covers whole pixels, close to 25, 50,
+100, 150 and 200%.
+
 ## Scrolling lists
 
 While its content is taller than the viewport, `ScrollView` keeps the scrollbar
