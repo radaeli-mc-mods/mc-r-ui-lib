@@ -78,6 +78,10 @@ public abstract class UiOverlay extends UiComponent {
         return this;
     }
 
+    /** Escape was pressed: called before the overlay closes, so an editor can drop what was typed. */
+    protected void escaped() {
+    }
+
     void closed() {
         onClose.run();
     }

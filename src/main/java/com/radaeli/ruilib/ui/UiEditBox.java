@@ -62,6 +62,11 @@ final class UiEditBox extends EditBox {
         return displayStart + editorFont.plainSubstrByWidth(visible, Math.max(0, (int) x - getX())).length();
     }
 
+    void selectEverything() {
+        anchor = 0;
+        selectTo(getValue().length());
+    }
+
     private void selectTo(int position) {
         setCursorPosition(position);
         setHighlightPos(anchor);
