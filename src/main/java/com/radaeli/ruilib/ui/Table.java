@@ -102,11 +102,8 @@ public final class Table<T> extends UiComponent {
         int headerBottom = Math.min(tableBounds.bottom(), tableBounds.y() + headerHeight);
         UiPaint.rect(context, new Bounds(tableBounds.x(), tableBounds.y(), tableBounds.width(),
                 headerBottom - tableBounds.y()), context.theme().palette().card());
-        context.graphics().enableScissor(tableBounds.x(), tableBounds.y(), tableBounds.right(), headerBottom);
-        try {
+        try (UiClip ignored = UiClip.push(context.graphics(), tableBounds.x(), tableBounds.y(), tableBounds.right(), headerBottom)) {
             drawCells(context, -1, tableBounds.y(), context.theme().palette().text());
-        } finally {
-            context.graphics().disableScissor();
         }
         UiPaint.divider(context, new Bounds(tableBounds.x(), headerBottom - 1, tableBounds.width(), 1));
 
@@ -114,8 +111,7 @@ public final class Table<T> extends UiComponent {
         int viewportHeight = Math.max(0, tableBounds.bottom() - viewportY);
         if (viewportHeight == 0) return;
         visualScrollOffset = animate(context, "scroll-offset", scrollOffset);
-        context.graphics().enableScissor(tableBounds.x(), viewportY, tableBounds.right(), tableBounds.bottom());
-        try {
+        try (UiClip ignored = UiClip.push(context.graphics(), tableBounds.x(), viewportY, tableBounds.right(), tableBounds.bottom())) {
             for (int index = firstVisibleRow(visualScrollOffset); index < rows.size(); index++) {
                 int y = (int) Math.round(viewportY + index * rowHeight - visualScrollOffset);
                 if (y >= tableBounds.bottom()) break;
@@ -133,8 +129,6 @@ public final class Table<T> extends UiComponent {
                 UiPaint.divider(context, new Bounds(tableBounds.x(), y + rowHeight - 1,
                         tableBounds.width(), 1));
             }
-        } finally {
-            context.graphics().disableScissor();
         }
         if(context.theme().skin().pixelated()){
             UiPaint.outline(context,tableBounds,context.theme().palette().border());
@@ -217,11 +211,8 @@ public final class Table<T> extends UiComponent {
                 case START, STRETCH -> x + CELL_PADDING_X;
             };
             int textY = y + Math.max(0, (rowHeight - UiText.height(context)) / 2);
-            context.graphics().enableScissor(x, y, x + cellWidth, y + rowHeight);
-            try {
+            try (UiClip ignored = UiClip.push(context.graphics(), x, y, x + cellWidth, y + rowHeight)) {
                 UiPaint.text(context,UiText.ellipsize(context.font(),value,Math.max(0,(int)((cellWidth-CELL_PADDING_X*2)/context.theme().tokens().typography().bodyScale()))),textX,textY,color,UiTextStyle.BODY);
-            } finally {
-                context.graphics().disableScissor();
             }
             x += cellWidth;
         }

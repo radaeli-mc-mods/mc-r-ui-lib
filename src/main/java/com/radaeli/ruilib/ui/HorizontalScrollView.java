@@ -58,11 +58,8 @@ public final class HorizontalScrollView extends UiContainer {
   @Override
   public void render(UiContext c) {
     if(c.theme().skin().pixelated())c.theme().skin().surface(c,bounds(),SurfaceVariant.INSET,WorkshopSkin.WELL);
-    c.graphics().enableScissor(bounds().x(), bounds().y(), bounds().right(), bounds().bottom());
-    try {
+    try (UiClip ignored = UiClip.push(c.graphics(), bounds().x(), bounds().y(), bounds().right(), bounds().bottom())) {
       super.render(c);
-    } finally {
-      c.graphics().disableScissor();
     }
     if (maxScrollOffset() > 0) {
       UiPaint.rect(

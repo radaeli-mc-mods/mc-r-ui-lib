@@ -83,13 +83,10 @@ public final class Button extends UiComponent {
         var shown = UiText.ellipsize(context.font(), label, Math.max(0, bounds().width() - 8 - iconWidth - 4));
         int shownWidth = context.font().width(shown);
         int startX = bounds().centerX() - (iconWidth + 4 + shownWidth) / 2 + offset;
-        context.graphics().enableScissor(bounds().x() + 2, bounds().y() + 2, bounds().right() - 2, bounds().bottom() - 2);
-        try {
+        try (UiClip ignored = UiClip.push(context.graphics(), bounds().x() + 2, bounds().y() + 2, bounds().right() - 2, bounds().bottom() - 2)) {
             icon.render(context, startX, bounds().centerY() - iconHeight / 2 + offset, textColor);
             UiPaint.text(context, shown, startX + iconWidth + 4,
                     bounds().centerY() - labelHeight / 2 + offset, textColor, UiTextStyle.BODY);
-        } finally {
-            context.graphics().disableScissor();
         }
     }
 
