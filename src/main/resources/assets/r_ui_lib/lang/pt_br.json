@@ -8,5 +8,12 @@
   "screen.r_ui_lib.item_slot_example.instructions": "Clique em um item do inventário para pegá-lo e clique ou solte sobre um slot. O arraste do JEI também funciona.",
   "screen.r_ui_lib.item_slot_example.filter_a": "Filtro A",
   "screen.r_ui_lib.item_slot_example.filter_b": "Filtro B",
-  "screen.r_ui_lib.item_slot_example.inventory": "Inventário do jogador"
+  "screen.r_ui_lib.item_slot_example.inventory": "Inventário do jogador",
+  "r_ui_lib.graph.two_outputs": "Saída não liga em saída",
+  "r_ui_lib.graph.two_inputs": "Entrada não liga em entrada",
+  "r_ui_lib.graph.no_inputs": "Este node não tem entradas",
+  "r_ui_lib.graph.no_outputs": "Este node não tem saídas",
+  "r_ui_lib.graph.next": "Adicionar o próximo passo",
+  "r_ui_lib.graph.insert": "Inserir um node no fio",
+  "r_ui_lib.graph.remove_wire": "Remover o fio"
 }
