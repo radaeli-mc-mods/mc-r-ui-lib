@@ -1,14 +1,30 @@
 package com.radaeli.ruilib.ui;
 
+import com.mojang.blaze3d.platform.Window;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import com.radaeli.ruilib.platform.UiPlatformScreen;
 import net.minecraft.network.chat.Component;
 
-/** Thin bridge from a component tree to Minecraft's client Screen lifecycle. */
+import java.util.List;
+
+/**
+ * Thin bridge from a component tree to Minecraft's client Screen lifecycle.
+ *
+ * <p>The tree is laid out in the game's GUI units unless {@link #uiPixelScale} gives the screen a scale of
+ * its own. Then the tree, its dialogs, overlays, toasts and tooltips use units of that many pixels, and
+ * {@link #uiWidth()} by {@link #uiHeight()} is the space to lay out. The methods inherited from Minecraft,
+ * {@link #width}, {@link #height} and vanilla widgets keep GUI units.
+ */
 public class UiScreen extends UiPlatformScreen implements UiView {
     private final UiTheme themeOverride;
     private final UiHost host;
+    private final ShortcutMap shortcuts = new ShortcutMap();
+    private UiTransform uiTransform = UiTransform.IDENTITY;
+    private int ownScale;
+    private int ownWidth;
+    private int ownHeight;
 
     public UiScreen(Component title, UiComponent root) {
         this(title, root, null);
@@ -20,8 +36,8 @@ public class UiScreen extends UiPlatformScreen implements UiView {
         this.host = new UiHost(root, new UiHost.Owner() {
             @Override public UiTheme theme() { return UiScreen.this.theme(); }
             @Override public Font font() { return font; }
-            @Override public int width() { return width; }
-            @Override public int height() { return height; }
+            @Override public int width() { return uiWidth(); }
+            @Override public int height() { return uiHeight(); }
             @Override public void layoutRoot(UiTheme active) { UiScreen.this.layoutRoot(active); }
             @Override public boolean toastClicked(double x, double y, int button) { return handleToastClick(x, y, button); }
             @Override public QuickFillTarget quickFillTarget() { return UiScreen.this.quickFillTarget(); }
@@ -30,7 +46,72 @@ public class UiScreen extends UiPlatformScreen implements UiView {
 
     @Override
     protected void init() {
+        updateScale();
         host.init();
+    }
+
+    /**
+     * Physical pixels per unit of this screen, asked when it opens and when the window changes size. The
+     * default, 0, follows the GUI scale of the game.
+     */
+    protected int uiPixelScale(int windowWidth, int windowHeight) {
+        return 0;
+    }
+
+    private void updateScale() {
+        Window window = Minecraft.getInstance().getWindow();
+        int wanted = uiPixelScale(window.getWidth(), window.getHeight());
+        if (wanted < 0) throw new IllegalStateException("The scale of a screen cannot be negative");
+        ownScale = wanted;
+        if (wanted > 0) {
+            // From the window, since the GUI size is already rounded up to whole units of another scale.
+            ownWidth = (window.getWidth() + wanted - 1) / wanted;
+            ownHeight = (window.getHeight() + wanted - 1) / wanted;
+        }
+        uiTransform = wanted == 0 ? UiTransform.IDENTITY : UiTransform.scaled(wanted / window.getGuiScale());
+    }
+
+    /** From the units of the component tree to the GUI units of the game. */
+    public UiTransform uiTransform() { return uiTransform; }
+
+    /** Width available to the component tree, in its units. */
+    public int uiWidth() {
+        return ownScale == 0 ? width : ownWidth;
+    }
+
+    /** Height available to the component tree, in its units. */
+    public int uiHeight() {
+        return ownScale == 0 ? height : ownHeight;
+    }
+
+    @Override
+    public Bounds toGui(Bounds bounds) {
+        return uiTransform.isIdentity() ? bounds : uiTransform.toOuter(bounds);
+    }
+
+    /** The pointer in the units of the tree. Frames only get whole GUI units, too coarse for a finer scale. */
+    private double pointer(int mouse, boolean horizontal) {
+        if (uiTransform.isIdentity()) return mouse;
+        Minecraft minecraft = Minecraft.getInstance();
+        Window window = minecraft.getWindow();
+        double fine = horizontal
+                ? minecraft.mouseHandler.xpos() * window.getGuiScaledWidth() / Math.max(1, window.getScreenWidth())
+                : minecraft.mouseHandler.ypos() * window.getGuiScaledHeight() / Math.max(1, window.getScreenHeight());
+        return ((int) fine == mouse ? fine : mouse) / uiTransform.scale();
+    }
+
+    private void inUiScale(GuiGraphics graphics, Runnable drawing) {
+        if (uiTransform.isIdentity()) {
+            drawing.run();
+            return;
+        }
+        graphics.pose().pushPose();
+        try {
+            uiTransform.applyTo(graphics.pose());
+            drawing.run();
+        } finally {
+            graphics.pose().popPose();
+        }
     }
 
     @Override
@@ -43,13 +124,23 @@ public class UiScreen extends UiPlatformScreen implements UiView {
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         ensureThemeLayout();
         super.renderBackground(graphics, mouseX, mouseY, partialTick);
-        UiContext context = new UiContext(graphics, font, theme(), mouseX, mouseY, width, height);
-        UiPaint.rect(context, new Bounds(0, 0, width, height), context.theme().palette().screen());
-        host.renderRoot(context);
-        renderToastOverlay(graphics, mouseX, mouseY);
+        UiContext context = new UiContext(graphics, font, theme(), pointer(mouseX, true), pointer(mouseY, false),
+                uiWidth(), uiHeight());
+        inUiScale(graphics, () -> {
+            UiPaint.rect(context, new Bounds(0, 0, uiWidth(), uiHeight()), context.theme().palette().screen());
+            host.renderRoot(context);
+            renderToastOverlay(graphics, (int) context.mouseX(), (int) context.mouseY());
+        });
         renderables.forEach(renderable -> renderable.render(graphics, mouseX, mouseY, partialTick));
-        renderClosingModal(context);
-        if (!host.renderAbove(context)) host.renderActiveTooltip(context);
+        inUiScale(graphics, () -> {
+            renderClosingModal(context);
+            if (!host.renderAbove(context)) host.renderActiveTooltip(context);
+        });
+    }
+
+    /** Draws the open overlays with their popups and tooltips, for a screen that replaces {@link #render}. */
+    protected void renderOverlays(UiContext context) {
+        if (!overlays().isEmpty() && !host.renderAbove(context)) host.renderActiveTooltip(context);
     }
 
     protected final void renderToolkitTooltip(UiContext context, UiComponent active, UiComponent focus) {
@@ -67,7 +158,7 @@ public class UiScreen extends UiPlatformScreen implements UiView {
     }
 
     protected void layoutRoot(UiTheme theme) {
-        root().layout(font, theme, new Bounds(0, 0, width, height));
+        root().layout(font, theme, new Bounds(0, 0, uiWidth(), uiHeight()));
     }
 
     protected void renderClosingModal(UiContext context) {
@@ -88,7 +179,7 @@ public class UiScreen extends UiPlatformScreen implements UiView {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        return switch (host.mouseClicked(mouseX, mouseY, button)) {
+        return switch (host.mouseClicked(uiTransform.toInnerX(mouseX), uiTransform.toInnerY(mouseY), button)) {
             case TAKEN -> true;
             case DECLINED -> false;
             case NOBODY -> super.mouseClicked(mouseX, mouseY, button);
@@ -97,31 +188,35 @@ public class UiScreen extends UiPlatformScreen implements UiView {
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        return host.mouseReleased(mouseX, mouseY, button) == UiHost.Reply.TAKEN
+        return host.mouseReleased(uiTransform.toInnerX(mouseX), uiTransform.toInnerY(mouseY), button) == UiHost.Reply.TAKEN
                 || super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        return host.mouseDragged(mouseX, mouseY, button, dragX, dragY) == UiHost.Reply.TAKEN
+        return host.mouseDragged(uiTransform.toInnerX(mouseX), uiTransform.toInnerY(mouseY), button,
+                dragX / uiTransform.scale(), dragY / uiTransform.scale()) == UiHost.Reply.TAKEN
                 || super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        return host.mouseScrolled(mouseX, mouseY, scrollX, scrollY) == UiHost.Reply.TAKEN
+        return host.mouseScrolled(uiTransform.toInnerX(mouseX), uiTransform.toInnerY(mouseY), scrollX, scrollY) == UiHost.Reply.TAKEN
                 || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         return host.keyPressed(keyCode, scanCode, modifiers) == UiHost.Reply.TAKEN
+                || shortcuts.keyPressed(keyCode, modifiers, host.capturesTyping())
                 || super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override
     public boolean charTyped(char codePoint, int modifiers) {
-        return host.charTyped(codePoint, modifiers) == UiHost.Reply.TAKEN || super.charTyped(codePoint, modifiers);
+        if (host.charTyped(codePoint, modifiers) == UiHost.Reply.TAKEN) return true;
+        if (!host.isRootCovered() && shortcuts.charTyped(codePoint, host.capturesTyping())) return true;
+        return super.charTyped(codePoint, modifiers);
     }
 
     /** Current toolkit focus, for hosts that rebuild their component tree after an action. */
@@ -142,6 +237,18 @@ public class UiScreen extends UiPlatformScreen implements UiView {
     public void closeModal() {
         host.closeModal();
     }
+
+    @Override
+    public void showOverlay(UiOverlay overlay) { host.showOverlay(overlay); }
+
+    @Override
+    public void closeOverlays() { host.closeOverlays(); }
+
+    @Override
+    public List<UiOverlay> overlays() { return host.overlays(); }
+
+    /** Keyboard shortcuts of this screen; empty until it binds some. */
+    public ShortcutMap shortcuts() { return shortcuts; }
 
     @Override
     public void removed() {
@@ -174,7 +281,7 @@ public class UiScreen extends UiPlatformScreen implements UiView {
         return host.root();
     }
 
-    /** Panel area reserved by JEI. Override when the root fills the viewport around a panel. */
+    /** Panel area reserved by JEI, in the units of the tree. Override when the root fills the viewport around a panel. */
     public Bounds jeiGuiBounds() {
         return root().bounds();
     }

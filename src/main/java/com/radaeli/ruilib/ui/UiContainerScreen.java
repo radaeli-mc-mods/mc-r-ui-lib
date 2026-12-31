@@ -31,6 +31,7 @@ public abstract class UiContainerScreen<M extends AbstractContainerMenu> extends
 
     private final UiTheme themeOverride;
     private final UiHost host;
+    private final ShortcutMap shortcuts = new ShortcutMap();
     private int pointerX;
     private int pointerY;
     /** Mouse buttons whose press the toolkit took; vanilla must not see their release. */
@@ -189,6 +190,7 @@ public abstract class UiContainerScreen<M extends AbstractContainerMenu> extends
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (host.keyPressed(keyCode, scanCode, modifiers) == UiHost.Reply.TAKEN) return true;
+        if (shortcuts.keyPressed(keyCode, modifiers, host.capturesTyping())) return true;
         // While typing, the inventory key is a letter and the number keys are digits.
         if (host.capturesTyping() && keyCode != GLFW.GLFW_KEY_ESCAPE) return true;
         return super.keyPressed(keyCode, scanCode, modifiers);
@@ -196,8 +198,22 @@ public abstract class UiContainerScreen<M extends AbstractContainerMenu> extends
 
     @Override
     public boolean charTyped(char codePoint, int modifiers) {
-        return host.charTyped(codePoint, modifiers) == UiHost.Reply.TAKEN || super.charTyped(codePoint, modifiers);
+        if (host.charTyped(codePoint, modifiers) == UiHost.Reply.TAKEN) return true;
+        if (!host.isRootCovered() && shortcuts.charTyped(codePoint, host.capturesTyping())) return true;
+        return super.charTyped(codePoint, modifiers);
     }
+
+    @Override
+    public void showOverlay(UiOverlay overlay) { host.showOverlay(overlay); }
+
+    @Override
+    public void closeOverlays() { host.closeOverlays(); }
+
+    @Override
+    public List<UiOverlay> overlays() { return host.overlays(); }
+
+    /** Keyboard shortcuts of this screen; empty until it binds some. */
+    public ShortcutMap shortcuts() { return shortcuts; }
 
     protected final UiComponent focusedComponent() { return host.focusedComponent(); }
 

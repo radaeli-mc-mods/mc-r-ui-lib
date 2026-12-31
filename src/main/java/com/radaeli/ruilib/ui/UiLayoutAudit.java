@@ -49,8 +49,15 @@ public final class UiLayoutAudit {
         return List.copyOf(audit.problems);
     }
 
-    /** Audits what a screen shows now: its dialog when one is open, else its root and its slots. */
+    /**
+     * Audits what a screen shows now: its topmost overlay or its dialog when one is open, else its root and
+     * its slots. A screen with a scale of its own is measured in its units, {@link UiScreen#uiWidth()}.
+     */
     public static List<Problem> audit(UiView view, Font font, int screenWidth, int screenHeight) {
+        List<UiOverlay> overlays = view.overlays();
+        if (!overlays.isEmpty()) {
+            return audit(overlays.get(overlays.size() - 1), font, view.theme(), screenWidth, screenHeight, List.of());
+        }
         if (view.modal() != null) return audit(view.modal(), font, view.theme(), screenWidth, screenHeight, List.of());
         List<Bounds> slots = new ArrayList<>();
         if (view instanceof UiContainerScreen<?> screen) {
