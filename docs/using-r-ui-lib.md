@@ -240,8 +240,11 @@ own and tells you what the player wants to change. It never changes the graph.
   sight. `refusal` says why two pins may not be connected, or null.
 - `GraphHandler.edit` receives a `GraphEdit`. Each one is a whole gesture, so it is
   also one step to undo. A drag is reported once, when it ends.
-- `GraphHandler.addRequested` asks for a new node: in the open, after a pin, or on
-  a wire. Open a menu there, and connect the node you add.
+- `GraphHandler.choices` lists what can be added at a `GraphPlace`: in the open,
+  after a pin, or on a wire. The canvas shows it in a `NodePicker`, and calls `add`
+  with what was chosen. Connect the new node and return its id.
+- `undo`, `redo`, `copy`, `paste`, `duplicate` and `frame` answer the usual keys and
+  the menu of the right button. Each does nothing until you implement it.
 
 ```java
 PinType number = new PinType("number", PinShape.CIRCLE, 0xFF4F8FE0, false);
@@ -265,6 +268,43 @@ The canvas edits fields and shows refusals through the `UiView` on the screen;
 override `view()` when it lives elsewhere. Colors come from the theme, or from a
 `GraphStyle`. Zooms are those at which a unit covers whole pixels, close to 25, 50,
 100, 150 and 200%.
+
+### Undo, copies and deleting
+
+`UndoStack` keeps states, so an immutable graph is the easiest to undo:
+
+```java
+@Override public void edit(GraphEdit edit) {
+    undo.record(graph, edit.group()); // presses of an arrow in a row are one step
+    graph = graph.with(edit);
+}
+
+@Override public void undo() { if (undo.canUndo()) graph = undo.undo(graph); }
+```
+
+`GraphWires` does the parts of an edit that are easy to get wrong: `inside` and
+`renamed` for the wires of a copy, `without` and `bridges` for a deletion, so that
+what ran before a deleted node runs what came after it.
+
+### Notes, frames and panels
+
+`GraphView.notes` gives pieces of paper with text. A double click on a note or on
+the title of a frame edits it, as `GraphEdit.SetText`. Copying a frame takes along
+what is inside; deleting it does not.
+
+`NodePalette` lists the same choices beside the canvas, to click or to drag onto it.
+Put it in a `SidePanel`:
+
+```java
+SidePanel nodes = new SidePanel(Component.literal("Nodes"), new NodePalette(canvas).setChoices(choices));
+nodes.setPanelWidth(saved.width()).setFolded(saved.folded()).setOnChange(this::savePanels);
+new MyScreen(new SidePanels(nodes, canvas, null));
+```
+
+Give the canvas the keyboard when the screen opens, with `focusComponent(canvas)`.
+Then Tab adds a node or connects to one that is there, Enter goes into the pins of
+the selected node, and Ctrl with an arrow goes to the next one. Shift and Tab leaves
+the canvas.
 
 ## Scrolling lists
 
