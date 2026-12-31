@@ -60,6 +60,7 @@ public final class UiPlaygroundScreen extends UiScreen {
             new BuiltInLayout("status", "Status — Status components"),
             new BuiltInLayout("scroll", "Scroll — Scroll components"),
             new BuiltInLayout("overlays", "Overlays — Menus, popovers and zoom"),
+            new BuiltInLayout("flow", "Flow editor — Nodes and wires"),
             new BuiltInLayout("workshop-showcase", "Workshop — Reference composition")),
             new BuiltInLayout("create", "Create — Redstone Link frequency"));
     private static final List<PaletteCategory> PALETTE_CATEGORIES = withCreate(List.of(
@@ -71,7 +72,8 @@ public final class UiPlaygroundScreen extends UiScreen {
                     "curvechart", "inventory")),
             new PaletteCategory("Status", List.of("progressbar", "radial", "modal-demo", "toast-demo")),
             new PaletteCategory("Scroll", List.of("scroll", "clip", "hscroll")),
-            new PaletteCategory("Overlays", List.of("popover", "contextmenu", "zoomclip"))),
+            new PaletteCategory("Overlays", List.of("popover", "contextmenu", "zoomclip")),
+            new PaletteCategory("Flow", List.of("nodecanvas", "floweditor"))),
             new PaletteCategory("Create", List.of("frequencyslots")));
 
     /** Create-only entries exist only when Create is installed; without it the playground never offers them. */
@@ -548,7 +550,9 @@ public final class UiPlaygroundScreen extends UiScreen {
             pressedPreviewComponent = null;
             return true;
         }
-        if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE && inCanvas(mouseX, mouseY)) {
+        if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE && inCanvas(mouseX, mouseY)
+                // The node canvas moves its own view.
+                && !(previewMode && canvas.hitTest(mouseX, mouseY) instanceof com.radaeli.ruilib.ui.graph.NodeCanvas)) {
             panningPreview = true;
             lastPanX = (int) mouseX;
             lastPanY = (int) mouseY;
@@ -884,6 +888,7 @@ public final class UiPlaygroundScreen extends UiScreen {
                     if(node.type.equals("modal-demo")){showModalDemo();return;}
                     if(node.type.equals("popover")){showOverlay(OverlayDemos.popover(componentMap.get(node),this::overlayChoice));return;}
                     if(node.type.equals("contextmenu")){showOverlay(new com.radaeli.ruilib.ui.ContextMenu(componentMap.get(node).bounds(),OverlayDemos.menuItems(this::overlayChoice)));return;}
+                    if(node.type.equals("floweditor")){minecraft.setScreen(new FlowDemoScreen(this,theme()));return;}
                     if(node.type.equals("toast-demo")){toastHost().info(Component.literal("Workshop notification"));return;}
                     if (node.type.equals("itemcard")) {
                         if (node.parent != null && node.parent.type.equals("itemgrid")) {
@@ -1123,7 +1128,7 @@ public final class UiPlaygroundScreen extends UiScreen {
                 .resolve("config/r_ui_lib/ui-playground");
     }
 
-    private void toggleMode() {
+    void toggleMode() {
         previewMode = !previewMode;
         panningPreview = false;
         progressPreviewTicks = 0;
