@@ -732,8 +732,10 @@ public final class UiPlaygroundScreen extends UiScreen {
         markKeyboardInput();
         if (modal() != null || !overlays().isEmpty()) return super.keyPressed(keyCode, scanCode, modifiers);
         if (previewMode) {
-            if (keyCode == GLFW.GLFW_KEY_TAB) {
-                movePreviewFocus((modifiers & GLFW.GLFW_MOD_SHIFT) != 0);
+            boolean backwards = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0;
+            if (keyCode == GLFW.GLFW_KEY_TAB
+                    && (backwards || focusedPreviewComponent == null || !focusedPreviewComponent.capturesTab())) {
+                movePreviewFocus(backwards);
                 return true;
             }
             if (focusedPreviewComponent != null
