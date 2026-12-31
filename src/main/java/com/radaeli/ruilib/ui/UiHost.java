@@ -1,5 +1,6 @@
 package com.radaeli.ruilib.ui;
 
+import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -19,6 +20,9 @@ final class UiHost {
     /** How far the pointer travels before a press on a {@link DragSource} becomes a drag. */
     private static final double DRAG_THRESHOLD = 3;
     private static final double NOWHERE = -1.0e6;
+    /** Overlays lie above the tooltips of what they cover, each above the items of the one before. */
+    private static final float OVERLAY_Z_INDEX = 620.0F;
+    private static final float OVERLAY_Z_STEP = 250.0F;
 
     /** The screen's side: its size, and the hooks a subclass may override. */
     interface Owner {
@@ -57,6 +61,7 @@ final class UiHost {
     private UiComponent pressedComponent;
     private Modal modal;
     private Modal closingModal;
+    private final OverlayStack overlays = new OverlayStack();
     private ItemStack carriedItem = ItemStack.EMPTY;
     private InventoryGrid carriedFromGrid;
     private int carriedFromSlot = -1;
@@ -93,6 +98,7 @@ final class UiHost {
     void init() {
         layoutAll(owner.theme());
         clearFocus();
+        if (!overlays.isEmpty()) focusFirst(overlays.top());
     }
 
     void ensureThemeLayout() {
@@ -107,10 +113,12 @@ final class UiHost {
         owner.layoutRoot(theme);
         if (modal != null) modal.layoutInScreen(font, theme, owner.width(), owner.height());
         if (closingModal != null) closingModal.layoutInScreen(font, theme, owner.width(), owner.height());
+        for (UiOverlay overlay : overlays.all()) overlay.layoutInScreen(font, theme, owner.width(), owner.height());
         layoutTheme = theme;
     }
 
     void removed() {
+        closeOverlays();
         clearFocus();
         clearCarriedItem();
         endDrag();
@@ -121,7 +129,7 @@ final class UiHost {
     /** Draws the root, after telling the drop targets where a drag in progress is. */
     void renderRoot(UiContext context) {
         if (dragging) moveDrag(context.mouseX(), context.mouseY());
-        root.render(context);
+        root.render(overlays.isEmpty() ? context : context.withPointer(NOWHERE, NOWHERE));
     }
 
     void renderToasts(GuiGraphics graphics, int mouseX, int mouseY) {
@@ -144,6 +152,10 @@ final class UiHost {
         if (focusBeforeModal == null) return;
         UiComponent previous = focusBeforeModal;
         focusBeforeModal = null;
+        if (!overlays.isEmpty()) {
+            overlays.all().get(0).focusBefore = previous;
+            return;
+        }
         root.visitFocusable(component -> { if (component == previous) focusComponent(component); });
     }
 
@@ -153,32 +165,75 @@ final class UiHost {
      */
     boolean renderAbove(UiContext context) {
         GuiGraphics graphics = context.graphics();
-        if (modal != null) modal.render(context);
+        if (modal != null) modal.render(overlays.isEmpty() ? context : context.withPointer(NOWHERE, NOWHERE));
+        renderOverlays(context);
+        float lift = overlayLift();
         Select<?> select = openSelect();
         if (select != null) {
             graphics.pose().pushPose();
-            graphics.pose().translate(0, 0, 405);
+            graphics.pose().translate(0, 0, lift + 405);
             select.renderPopup(context);
             graphics.pose().popPose();
         }
+        graphics.pose().pushPose();
+        graphics.pose().translate(0, 0, lift);
         renderCarriedItem(graphics, (int) context.mouseX(), (int) context.mouseY());
+        graphics.pose().popPose();
         if (dragging) {
             graphics.pose().pushPose();
-            graphics.pose().translate(0, 0, CARRIED_ITEM_Z_INDEX);
+            graphics.pose().translate(0, 0, lift + CARRIED_ITEM_Z_INDEX);
             dragSource.renderDragged(context, context.mouseX(), context.mouseY());
             graphics.pose().popPose();
             return true;
         }
         if (select != null && select.popupContains(context.mouseX(), context.mouseY())) {
             Tooltip tooltip = select.popupTooltip(context.mouseX(), context.mouseY());
-            if (tooltip != null) UiPaint.tooltip(context, tooltip, (int) context.mouseX(), (int) context.mouseY());
+            if (tooltip != null) {
+                graphics.pose().pushPose();
+                graphics.pose().translate(0, 0, lift);
+                UiPaint.tooltip(context, tooltip, (int) context.mouseX(), (int) context.mouseY());
+                graphics.pose().popPose();
+            }
             return true;
         }
         return closingModal != null;
     }
 
+    private void renderOverlays(UiContext context) {
+        PoseStack pose = context.graphics().pose();
+        UiOverlay hovered = overlays.at(context.mouseX(), context.mouseY());
+        float z = OVERLAY_Z_INDEX;
+        for (UiOverlay overlay : overlays.all()) {
+            if (!overlay.isOpen()) continue;
+            if (overlay.takeLayoutRequest()) {
+                overlay.layoutInScreen(owner.font(), owner.theme(), owner.width(), owner.height());
+            }
+            pose.pushPose();
+            pose.translate(0, 0, z);
+            try {
+                overlay.render(overlay == hovered ? context : context.withPointer(NOWHERE, NOWHERE));
+            } finally {
+                pose.popPose();
+            }
+            z += OVERLAY_Z_STEP;
+        }
+    }
+
+    /** How far what belongs to the topmost overlay, such as its tooltip, is raised; 0 without overlays. */
+    private float overlayLift() {
+        return overlays.isEmpty() ? 0 : OVERLAY_Z_INDEX + OVERLAY_Z_STEP * (overlays.all().size() - 1);
+    }
+
     void renderActiveTooltip(UiContext context) {
-        renderTooltip(context, activeRoot(), focusedComponent);
+        UiOverlay hovered = overlays.at(context.mouseX(), context.mouseY());
+        PoseStack pose = context.graphics().pose();
+        pose.pushPose();
+        pose.translate(0, 0, overlayLift());
+        try {
+            renderTooltip(context, hovered == null ? activeRoot() : hovered, focusedComponent);
+        } finally {
+            pose.popPose();
+        }
     }
 
     void renderTooltip(UiContext context, UiComponent active, UiComponent focus) {
@@ -222,7 +277,7 @@ final class UiHost {
 
     /** True when something floating above the root would take a click at this point. */
     boolean coversRoot(double mouseX, double mouseY) {
-        return modal != null || closingModal != null || dragging || isCarryingItem() || openSelect() != null
+        return !overlays.isEmpty() || modal != null || closingModal != null || dragging || isCarryingItem() || openSelect() != null
                 || toastHost.covers(mouseX, mouseY);
     }
 
@@ -249,17 +304,26 @@ final class UiHost {
             }
             return Reply.TAKEN;
         }
+        if (!overlays.isEmpty()) {
+            UiOverlay hit = overlays.at(mouseX, mouseY);
+            if (hit != null) {
+                closeAbove(hit);
+                clickInside(hit, mouseX, mouseY, button);
+                return Reply.TAKEN;
+            }
+            UiOverlay lowest = overlays.lowestDismissable();
+            if (lowest != null) closeOverlay(lowest);
+            if (lowest == null || !overlays.isEmpty() || !lowest.passesOutsideClick(button)) {
+                pressedComponent = null;
+                return Reply.TAKEN;
+            }
+        }
         if (modal != null) {
             if (modal.shouldCloseFromOutsideClick(mouseX, mouseY)) {
                 closeModal();
                 return Reply.TAKEN;
             }
-            UiComponent target = modal.hitTest(mouseX, mouseY);
-            if (handleInventoryPickerClick(target, mouseX, mouseY, button)) return Reply.TAKEN;
-            clearFocus();
-            if (target != null && target != modal && target.isFocusable()) focus(target);
-            armDrag(modal, mouseX, mouseY, button);
-            pressedComponent = target != null && target.mouseClicked(mouseX, mouseY, button) ? target : null;
+            clickInside(modal, mouseX, mouseY, button);
             return Reply.TAKEN;
         }
         if (closingModal != null) return Reply.TAKEN;
@@ -275,6 +339,16 @@ final class UiHost {
         if (target.isFocusable()) focus(target);
         pressedComponent = target.mouseClicked(mouseX, mouseY, button) ? target : null;
         return pressedComponent != null || target.isFocusable() || dragSource != null ? Reply.TAKEN : Reply.DECLINED;
+    }
+
+    /** A click on an overlay or a dialog, which takes it whether or not a control in it answers. */
+    private void clickInside(UiComponent surface, double mouseX, double mouseY, int button) {
+        UiComponent target = surface.hitTest(mouseX, mouseY);
+        if (handleInventoryPickerClick(target, mouseX, mouseY, button)) return;
+        clearFocus();
+        if (target != null && target != modal && target.isFocusable()) focus(target);
+        armDrag(surface, mouseX, mouseY, button);
+        pressedComponent = target != null && target.mouseClicked(mouseX, mouseY, button) ? target : null;
     }
 
     Reply mouseReleased(double mouseX, double mouseY, int button) {
@@ -321,6 +395,11 @@ final class UiHost {
             select.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
             return Reply.TAKEN;
         }
+        if (!overlays.isEmpty()) {
+            UiOverlay hit = overlays.at(mouseX, mouseY);
+            if (hit != null) hit.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+            return Reply.TAKEN;
+        }
         if (modal != null) {
             modal.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
             return Reply.TAKEN;
@@ -339,6 +418,10 @@ final class UiHost {
         }
         Select<?> select = openSelect();
         if (select != null && select.keyPressed(keyCode, scanCode, modifiers)) return Reply.TAKEN;
+        if (!overlays.isEmpty() && keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            closeOverlay(overlays.top());
+            return Reply.TAKEN;
+        }
         if (modal != null && keyCode == GLFW.GLFW_KEY_ESCAPE) {
             closeModal();
             return Reply.TAKEN;
@@ -349,7 +432,7 @@ final class UiHost {
             return Reply.TAKEN;
         }
         if (focusedComponent != null && focusedComponent.keyPressed(keyCode, scanCode, modifiers)) return Reply.TAKEN;
-        return modal != null ? Reply.TAKEN : Reply.NOBODY;
+        return isRootCovered() ? Reply.TAKEN : Reply.NOBODY;
     }
 
     Reply charTyped(char codePoint, int modifiers) {
@@ -461,7 +544,58 @@ final class UiHost {
 
     // Dialogs and popups
 
-    UiComponent activeRoot() { return modal == null ? root : modal; }
+    UiComponent activeRoot() { return !overlays.isEmpty() ? overlays.top() : modal == null ? root : modal; }
+
+    /** True while a dialog or an overlay has the keyboard, so the root and its shortcuts have not. */
+    boolean isRootCovered() { return modal != null || closingModal != null || !overlays.isEmpty(); }
+
+    List<UiOverlay> overlays() { return overlays.all(); }
+
+    void showOverlay(UiOverlay overlay) {
+        ensureThemeLayout();
+        Objects.requireNonNull(overlay, "overlay").close();
+        endDrag();
+        overlay.focusBefore = focusedComponent;
+        overlay.host = this;
+        overlay.layoutInScreen(owner.font(), owner.theme(), owner.width(), owner.height());
+        overlays.push(overlay);
+        clearFocus();
+        focusFirst(overlay);
+    }
+
+    void closeOverlays() {
+        if (!overlays.isEmpty()) closeOverlay(overlays.all().get(0));
+    }
+
+    private void closeAbove(UiOverlay overlay) {
+        List<UiOverlay> all = overlays.all();
+        int above = all.indexOf(overlay) + 1;
+        if (above < all.size()) closeOverlay(all.get(above));
+    }
+
+    /** Closes an overlay and those above it, and gives the keyboard back to what had it before them. */
+    void closeOverlay(UiOverlay overlay) {
+        List<UiOverlay> closed = overlays.removeFrom(overlay);
+        if (closed.isEmpty()) return;
+        endDrag();
+        pressedComponent = null;
+        clearFocus();
+        UiComponent previous = overlay.focusBefore;
+        for (UiOverlay each : closed) {
+            each.host = null;
+            each.focusBefore = null;
+        }
+        boolean[] attached = {false};
+        if (previous != null) activeRoot().visitFocusable(component -> { if (component == previous) attached[0] = true; });
+        if (attached[0]) focus(previous);
+        closed.forEach(UiOverlay::closed);
+    }
+
+    private void focusFirst(UiComponent surface) {
+        List<UiComponent> focusable = new ArrayList<>();
+        surface.visitFocusable(focusable::add);
+        if (!focusable.isEmpty()) focus(focusable.get(0));
+    }
 
     /** Only a focused, still-visible select can own an overlay or intercept input. */
     Select<?> openSelect() {
@@ -479,6 +613,7 @@ final class UiHost {
     void showModal(Modal modal) {
         ensureThemeLayout();
         Objects.requireNonNull(modal, "modal");
+        closeOverlays();
         UiComponent previous = this.modal == null ? focusedComponent : focusBeforeModal;
         endDrag();
         closeModal();
@@ -489,14 +624,14 @@ final class UiHost {
         modal.layoutInScreen(owner.font(), owner.theme(), owner.width(), owner.height());
         pressedComponent = null;
         clearFocus();
-        List<UiComponent> focusable = new ArrayList<>();
-        modal.visitFocusable(focusable::add);
-        if (!focusable.isEmpty()) focus(focusable.get(0));
+        focusFirst(modal);
     }
 
     void closeModal() {
         Modal closing = modal;
         if (closing == null) return;
+        closeOverlays();
+        if (modal != closing) return;
         endDrag();
         modal = null;
         closing.beginClose();

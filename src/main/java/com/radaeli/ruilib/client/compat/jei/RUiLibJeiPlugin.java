@@ -6,6 +6,7 @@ import com.radaeli.ruilib.ui.Bounds;
 import com.radaeli.ruilib.ui.ItemSlot;
 import com.radaeli.ruilib.ui.UiComponent;
 import com.radaeli.ruilib.ui.UiContainerScreen;
+import com.radaeli.ruilib.ui.UiOverlay;
 import com.radaeli.ruilib.ui.UiScreen;
 import com.radaeli.ruilib.ui.UiView;
 import mezz.jei.api.IModPlugin;
@@ -61,22 +62,24 @@ public final class RUiLibJeiPlugin implements IModPlugin {
             if (!(ingredient.getIngredient() instanceof ItemStack)) return List.of();
 
             List<Target<I>> targets = new ArrayList<>();
-            UiComponent activeRoot = screen.modal() == null ? screen.root() : screen.modal();
+            List<UiOverlay> overlays = screen.overlays();
+            UiComponent activeRoot = !overlays.isEmpty() ? overlays.get(overlays.size() - 1)
+                    : screen.modal() == null ? screen.root() : screen.modal();
             activeRoot.visitComponents(component -> {
                 if (component instanceof ItemSlot slot && slot.isEnabled()
                         && slot.bounds().width() > 0 && slot.bounds().height() > 0
                         && activeRoot.hitTest(slot.bounds().centerX(), slot.bounds().centerY()) == slot) {
-                    targets.add(target(slot));
+                    targets.add(target(screen, slot));
                 }
             });
             return targets;
         }
 
-        private static <I> Target<I> target(ItemSlot slot) {
+        private static <I> Target<I> target(UiView screen, ItemSlot slot) {
             return new Target<>() {
                 @Override
                 public Rect2i getArea() {
-                    return area(slot.bounds());
+                    return area(screen.toGui(slot.bounds()));
                 }
 
                 @Override

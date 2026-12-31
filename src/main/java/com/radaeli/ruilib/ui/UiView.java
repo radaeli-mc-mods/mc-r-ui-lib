@@ -1,5 +1,7 @@
 package com.radaeli.ruilib.ui;
 
+import java.util.List;
+
 /** What every toolkit screen offers, whichever vanilla screen it extends. */
 public interface UiView {
     UiComponent root();
@@ -10,6 +12,25 @@ public interface UiView {
     void showModal(Modal modal);
 
     void closeModal();
+
+    /** Opens something above the root and the dialog; see {@link UiOverlay}. */
+    default void showOverlay(UiOverlay overlay) {
+        throw new UnsupportedOperationException("This view has no overlays");
+    }
+
+    /** Closes every open overlay. */
+    default void closeOverlays() {
+    }
+
+    /** The open overlays, the topmost last. While one is open nothing under it takes input. */
+    default List<UiOverlay> overlays() {
+        return List.of();
+    }
+
+    /** Where an area of the component tree is in the game's GUI units, which other mods such as JEI use. */
+    default Bounds toGui(Bounds bounds) {
+        return bounds;
+    }
 
     UiTheme theme();
 
