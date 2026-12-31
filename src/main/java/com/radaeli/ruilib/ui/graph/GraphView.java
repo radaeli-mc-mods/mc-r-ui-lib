@@ -19,7 +19,11 @@ public interface GraphView {
         return List.of();
     }
 
-    /** Changes whenever nodes, wires or frames do. The lists are only read again then. */
+    default List<GraphNote> notes() {
+        return List.of();
+    }
+
+    /** Changes whenever nodes, wires, frames or notes do. The lists are only read again then. */
     long revision();
 
     /** What a pin carries now, asked every frame for the rows in sight. */

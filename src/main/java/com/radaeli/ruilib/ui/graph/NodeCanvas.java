@@ -3,6 +3,8 @@ package com.radaeli.ruilib.ui.graph;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.radaeli.ruilib.ui.Bounds;
 import com.radaeli.ruilib.ui.ContextMenu;
+import com.radaeli.ruilib.ui.DropTarget;
+import com.radaeli.ruilib.ui.Shortcut;
 import com.radaeli.ruilib.ui.Tooltip;
 import com.radaeli.ruilib.ui.UiClip;
 import com.radaeli.ruilib.ui.UiComponent;
@@ -14,15 +16,19 @@ import com.radaeli.ruilib.ui.UiText;
 import com.radaeli.ruilib.ui.UiTheme;
 import com.radaeli.ruilib.ui.UiTransform;
 import com.radaeli.ruilib.ui.UiView;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -34,9 +40,14 @@ import java.util.Set;
  *
  * <p>The wheel zooms around the pointer; the middle button, or space and drag, moves the view. Nodes move by
  * dragging them, frames by their title. A wire is pulled from any pin, comes loose at its arriving end, and
- * catches the closest pin that takes it.
+ * catches the closest pin that takes it. Dragging in the open selects what it goes over; Shift adds to the
+ * selection.
+ *
+ * <p>With the keyboard: Tab adds after the selected node, or connects it to one that is there; Enter goes into
+ * its pins, where the arrows choose one; Ctrl and an arrow goes to the node on that side. Arrows alone move the
+ * selection. Copying, deleting, undoing and framing use the usual keys.
  */
-public class NodeCanvas extends UiComponent {
+public class NodeCanvas extends UiComponent implements DropTarget {
     /** What positions are rounded to. */
     public static final int SNAP = 8;
     private static final int GRID = 16;
@@ -56,7 +67,11 @@ public class NodeCanvas extends UiComponent {
         static Hit of(Part part, int id) { return new Hit(part, id, null, null, null); }
     }
 
-    private enum Drag { NONE, VIEW, MOVE, RESIZE, WIRE }
+    private static final long DOUBLE_CLICK_MILLIS = 350;
+    private static final int RECENT = 8;
+    private static final String EXISTING = "\0pin:";
+
+    private enum Drag { NONE, VIEW, MOVE, RESIZE, WIRE, LASSO }
 
     private static final class WireShape {
         final GraphWire wire;
@@ -69,21 +84,33 @@ public class NodeCanvas extends UiComponent {
         }
     }
 
-    /** A frame where it is shown, which differs from the graph while it is dragged. */
+    /** A frame or a note where it is shown, which differs from the graph while it is dragged. */
     private static final class Area {
-        final GraphFrame frame;
+        final int id;
+        final Component text;
+        final int color;
+        final boolean note;
         int x;
         int y;
         int width;
         int height;
 
-        Area(GraphFrame frame) {
-            this.frame = frame;
-            x = frame.x();
-            y = frame.y();
-            width = frame.width();
-            height = frame.height();
+        Area(GraphFrame frame) { this(frame.id(), frame.title(), frame.color(), false, frame.bounds()); }
+
+        Area(GraphNote note) { this(note.id(), note.text(), note.color(), true, note.bounds()); }
+
+        private Area(int id, Component text, int color, boolean note, Bounds at) {
+            this.id = id;
+            this.text = text;
+            this.color = color;
+            this.note = note;
+            x = at.x();
+            y = at.y();
+            width = at.width();
+            height = at.height();
         }
+
+        Bounds bounds() { return new Bounds(x, y, width, height); }
     }
 
     private record Start(int id, int x, int y) {
@@ -96,10 +123,11 @@ public class NodeCanvas extends UiComponent {
     private final UiQuads quads = new UiQuads();
     private final UiQuads grid = new UiQuads();
     private final Map<Integer, NodeCard> cards = new LinkedHashMap<>();
+    /** Frames, then notes, from back to front. */
     private final Map<Integer, Area> frames = new LinkedHashMap<>();
     private final List<WireShape> wires = new ArrayList<>();
     private final Set<PinRef> linked = new HashSet<>();
-    private final GraphHandler handler;
+    private GraphHandler handler;
     private GraphView graph;
     private GraphStyle style;
     private long revision;
@@ -109,14 +137,22 @@ public class NodeCanvas extends UiComponent {
     private int pixels = 1;
     private double[] steps = ZoomSteps.of(1);
     private boolean fitWanted = true;
+    private boolean fitSelection;
     private double wheel;
     private UiTransform gridView;
     private Bounds gridBounds;
     private int gridColor;
 
-    private int selected;
-    private boolean anySelected;
+    private final Set<Integer> selection = new LinkedHashSet<>();
     private GraphWire selectedWire;
+    /** The pin the keyboard is on, or null. */
+    private PinRef cursor;
+    private final List<String> recent = new ArrayList<>();
+    private Bounds lastBounds = Bounds.EMPTY;
+    private double mouseX = Double.NaN;
+    private double mouseY = Double.NaN;
+    private int clickedId;
+    private long clickedAt;
     private WireShape hoveredWire;
 
     private Drag drag = Drag.NONE;
@@ -128,6 +164,11 @@ public class NodeCanvas extends UiComponent {
     private boolean moved;
     private UiTransform startView;
     private final List<Start> starts = new ArrayList<>();
+    /** What a lasso adds to, and what comes back when it is given up. */
+    private List<Integer> selectedBefore = List.of();
+    private boolean lassoAdds;
+    /** One of several selected was pressed: without a drag, only that one stays selected. */
+    private boolean narrows;
     private PinRef pulled;
     private WireShape loosened;
     private PinRef caught;
@@ -140,13 +181,19 @@ public class NodeCanvas extends UiComponent {
         this.handler = Objects.requireNonNull(handler, "handler");
     }
 
+    /** Shows another graph, fitted to the canvas, and tells its own handler what the player does. */
+    public void setGraph(GraphView graph, GraphHandler handler) {
+        setGraph(graph);
+        this.handler = Objects.requireNonNull(handler, "handler");
+    }
+
     /** Shows another graph, fitted to the canvas. */
     public void setGraph(GraphView graph) {
         cancel();
         this.graph = Objects.requireNonNull(graph, "graph");
         read = false;
         cards.clear();
-        select(false, 0, null);
+        clearSelection();
         fitWanted = true;
     }
 
@@ -177,6 +224,7 @@ public class NodeCanvas extends UiComponent {
         }
         frames.clear();
         for (GraphFrame frame : graph.frames()) frames.put(frame.id(), new Area(frame));
+        for (GraphNote note : graph.notes()) frames.put(note.id(), new Area(note));
         Map<GraphWire, WireShape> shapes = new HashMap<>();
         for (WireShape shape : wires) shapes.put(shape.wire, shape);
         wires.clear();
@@ -193,8 +241,9 @@ public class NodeCanvas extends UiComponent {
             linked.add(wire.from());
             linked.add(wire.to());
         }
-        if (anySelected && !cards.containsKey(selected) && !frames.containsKey(selected)
-                || selectedWire != null && shapeOf(selectedWire) == null) select(false, 0, null);
+        if (cursor != null && pinCenter(cursor) == null) cursor = null;
+        List<Integer> kept = selection.stream().filter(id -> cards.containsKey(id) || frames.containsKey(id)).toList();
+        setSelection(kept, selectedWire == null || shapeOf(selectedWire) == null ? null : selectedWire);
         hoveredWire = hoveredWire == null ? null : shapeOf(hoveredWire.wire);
         resumeDrag();
     }
@@ -271,16 +320,24 @@ public class NodeCanvas extends UiComponent {
     /** Shows the whole graph, at 100% at most, once the canvas is on the screen. */
     public void fit() {
         fitWanted = true;
+        fitSelection = false;
+    }
+
+    /** Shows everything selected, at 100% at most, or the whole graph when nothing is. */
+    public void fitSelection() {
+        fitWanted = true;
+        fitSelection = true;
     }
 
     private void fitIfWanted() {
         if (!fitWanted || bounds().width() == 0) return;
         fitWanted = false;
         sync();
+        boolean some = fitSelection && !selection.isEmpty();
         int left = Integer.MAX_VALUE, top = left, right = Integer.MIN_VALUE, bottom = right;
         List<Bounds> all = new ArrayList<>();
-        for (NodeCard card : cards.values()) all.add(card.bounds());
-        for (Area area : frames.values()) all.add(new Bounds(area.x, area.y - FRAME_TITLE, area.width, area.height + FRAME_TITLE));
+        for (NodeCard card : cards.values()) if (!some || selection.contains(card.node.id())) all.add(card.bounds());
+        for (Area area : frames.values()) if (!some || selection.contains(area.id)) all.add(withTitle(area));
         for (Bounds each : all) {
             left = Math.min(left, each.x());
             top = Math.min(top, each.y());
@@ -298,6 +355,44 @@ public class NodeCanvas extends UiComponent {
                 (bounds().height() - (bottom - top) * steps[step]) / 2 - top * steps[step], steps[step]));
     }
 
+    private static Bounds withTitle(Area area) {
+        return area.note ? area.bounds() : new Bounds(area.x, area.y - FRAME_TITLE, area.width, area.height + FRAME_TITLE);
+    }
+
+    /** Moves the view just enough to show a node, a frame or a note. */
+    public void reveal(int id) {
+        fitIfWanted();
+        sync();
+        Bounds at = place(id);
+        if (at == null || bounds().width() == 0) return;
+        double x = view.x() + shift(view.toOuterX(at.x()), view.toOuterX(at.right()), bounds().width());
+        double y = view.y() + shift(view.toOuterY(at.y()), view.toOuterY(at.bottom()), bounds().height());
+        setView(new UiTransform(x, y, view.scale()));
+    }
+
+    private static double shift(double start, double end, int room) {
+        double margin = Math.min(12, Math.max(0, (room - (end - start)) / 2));
+        if (start < margin || end - start > room) return margin - start;
+        return end > room - margin ? room - margin - end : 0;
+    }
+
+    private Bounds place(int id) {
+        NodeCard card = cards.get(id);
+        if (card != null) return card.bounds();
+        Area area = frames.get(id);
+        return area == null ? null : area.bounds();
+    }
+
+    /** When a panel at the left opens or folds, the graph stays where the player sees it. */
+    @Override
+    protected void layoutChildren(Font font, UiTheme theme) {
+        Bounds now = bounds();
+        if (lastBounds.width() > 0 && now.width() != lastBounds.width() && now.right() == lastBounds.right()) {
+            setView(new UiTransform(view.x() + lastBounds.x() - now.x(), view.y(), view.scale()));
+        }
+        lastBounds = now;
+    }
+
     private void setView(UiTransform wanted) {
         view = new UiTransform(Math.round(wanted.x() * pixels) / (double) pixels,
                 Math.round(wanted.y() * pixels) / (double) pixels, wanted.scale());
@@ -313,23 +408,159 @@ public class NodeCanvas extends UiComponent {
 
     // Selection
 
-    /** The selected node or frame. */
-    public OptionalInt selected() { return anySelected ? OptionalInt.of(selected) : OptionalInt.empty(); }
+    /** The selected node, frame or note, when it is the only one. */
+    public OptionalInt selected() { return selection.size() == 1 ? OptionalInt.of(selection.iterator().next()) : OptionalInt.empty(); }
+
+    /** Every selected node, frame and note. */
+    public Set<Integer> selection() { return Set.copyOf(selection); }
 
     /** The selected wire, or null. */
     public GraphWire selectedWire() { return selectedWire; }
 
-    /** Selects a node or a frame. */
-    public void select(int id) { select(true, id, null); }
+    /** The pin the keyboard is on, or null. */
+    public PinRef pinCursor() { return cursor; }
 
-    public void clearSelection() { select(false, 0, null); }
+    /** Selects only this node, frame or note. */
+    public void select(int id) { setSelection(List.of(id), null); }
 
-    private void select(boolean any, int id, GraphWire wire) {
-        if (any == anySelected && (!any || id == selected) && Objects.equals(wire, selectedWire)) return;
-        anySelected = any;
-        selected = id;
+    /** Selects these nodes, frames and notes and nothing else. */
+    public void select(Collection<Integer> ids) { setSelection(ids, null); }
+
+    public void selectAll() {
+        sync();
+        List<Integer> all = new ArrayList<>(cards.keySet());
+        all.addAll(frames.keySet());
+        setSelection(all, null);
+    }
+
+    public void clearSelection() { setSelection(List.of(), null); }
+
+    private void setSelection(Collection<Integer> ids, GraphWire wire) {
+        Set<Integer> wanted = new LinkedHashSet<>(ids);
+        if (wanted.equals(selection) && Objects.equals(wire, selectedWire)) return;
+        selection.clear();
+        selection.addAll(wanted);
         selectedWire = wire;
+        if (cursor != null && !(selection.size() == 1 && selection.contains(cursor.node()))) cursor = null;
         handler.selectionChanged();
+    }
+
+    /** What starts inside a frame, which goes where the frame goes. */
+    private List<Integer> contents(int frame) {
+        Area area = frames.get(frame);
+        if (area == null || area.note) return List.of();
+        Bounds inside = area.bounds();
+        List<Integer> found = new ArrayList<>();
+        for (NodeCard card : cards.values()) if (inside.contains(card.x, card.y)) found.add(card.node.id());
+        for (Area other : frames.values()) if (other != area && inside.contains(other.x, other.y)) found.add(other.id);
+        return found;
+    }
+
+    private Set<Integer> withContents() {
+        Set<Integer> all = new LinkedHashSet<>(selection);
+        for (int id : selection) all.addAll(contents(id));
+        return all;
+    }
+
+    // Commands, also for buttons and menus of whoever shows the canvas
+
+    public boolean isReadOnly() { return graph.readOnly(); }
+
+    /** Frames go with what is inside them. */
+    public void copySelection() { if (!selection.isEmpty()) handler.copy(withContents()); }
+
+    public void cutSelection() {
+        if (selection.isEmpty() || graph.readOnly()) return;
+        Set<Integer> all = withContents();
+        handler.copy(all);
+        handler.edit(new GraphEdit.Delete(all));
+    }
+
+    /** Under the pointer, or in the middle while it is elsewhere. */
+    public void paste() {
+        if (graph.readOnly()) return;
+        double[] at = pointerOrMiddle();
+        added(handler.paste(snap(at[0]), snap(at[1])));
+    }
+
+    public void duplicateSelection() { if (!selection.isEmpty() && !graph.readOnly()) added(handler.duplicate(withContents())); }
+
+    private void added(Set<Integer> ids) {
+        sync();
+        if (!ids.isEmpty()) setSelection(ids, null);
+    }
+
+    /** Deletes what is selected, a wire too. */
+    public void deleteSelection() {
+        if (graph.readOnly()) return;
+        if (selectedWire != null) handler.edit(new GraphEdit.Disconnect(selectedWire));
+        else if (!selection.isEmpty()) handler.edit(new GraphEdit.Delete(selection));
+    }
+
+    /** Puts a frame around the selection. */
+    public void frameSelection() {
+        if (selection.isEmpty() || graph.readOnly()) return;
+        int left = Integer.MAX_VALUE, top = left, right = Integer.MIN_VALUE, bottom = right;
+        for (int id : selection) {
+            Bounds at = frames.containsKey(id) ? withTitle(frames.get(id)) : place(id);
+            left = Math.min(left, at.x());
+            top = Math.min(top, at.y());
+            right = Math.max(right, at.right());
+            bottom = Math.max(bottom, at.bottom());
+        }
+        left = Math.floorDiv(left, SNAP) * SNAP - 2 * SNAP;
+        top = Math.floorDiv(top, SNAP) * SNAP - 2 * SNAP;
+        OptionalInt id = handler.frame(new Bounds(left, top, Math.floorDiv(right + SNAP - 1, SNAP) * SNAP + 2 * SNAP - left,
+                Math.floorDiv(bottom + SNAP - 1, SNAP) * SNAP + 2 * SNAP - top));
+        if (id.isPresent()) added(Set.of(id.getAsInt()));
+    }
+
+    /** Adds this where there is room, near the middle of what is in sight. */
+    public void add(NodeChoice choice) {
+        if (graph.readOnly()) return;
+        fitIfWanted();
+        sync();
+        put(choice, freePlace(null, middle()), true);
+    }
+
+    /** Ids of what was added last, the latest first, to remember for the next time. */
+    public List<String> recent() { return List.copyOf(recent); }
+
+    public void setRecent(List<String> ids) {
+        recent.clear();
+        recent.addAll(ids);
+    }
+
+    private void put(NodeChoice choice, GraphPlace place, boolean show) {
+        recent.remove(choice.id());
+        recent.add(0, choice.id());
+        if (recent.size() > RECENT) recent.remove(RECENT);
+        OptionalInt id = handler.add(choice, place);
+        if (id.isEmpty()) return;
+        added(Set.of(id.getAsInt()));
+        if (show) reveal(id.getAsInt());
+    }
+
+    private double[] middle() {
+        return new double[]{placed().toInnerX(bounds().x() + bounds().width() / 2.0) - 64, placed().toInnerY(bounds().y() + bounds().height() / 2.0) - 32};
+    }
+
+    private double[] pointerOrMiddle() {
+        return bounds().contains(mouseX, mouseY) ? new double[]{placed().toInnerX(mouseX), placed().toInnerY(mouseY)} : middle();
+    }
+
+    /** The place itself, or the first one below where a node covers no other. */
+    private GraphPlace freePlace(PinRef pin, double[] at) {
+        int x = snap(at[0]);
+        int y = snap(at[1]);
+        int left = pin != null && !pin.output() ? x - 140 : x;
+        for (int tries = 0; tries < 60; tries++) {
+            boolean free = true;
+            for (NodeCard card : cards.values()) free &= !touches(card.bounds(), left - 8, y - 24, 156, 96);
+            if (free) break;
+            y += 2 * SNAP;
+        }
+        return new GraphPlace(x, y, pin, null, placed().toOuterX(x), placed().toOuterY(y));
     }
 
     // Places on the screen
@@ -339,6 +570,13 @@ public class NodeCanvas extends UiComponent {
         sync();
         NodeCard card = cards.get(id);
         return card == null ? null : placed().toOuter(card.bounds());
+    }
+
+    /** Where a frame or a note is on the screen, the title of the frame left out, or null. */
+    public Bounds frameArea(int id) {
+        sync();
+        Area area = frames.get(id);
+        return area == null ? null : placed().toOuter(area.bounds());
     }
 
     /** Where to press for a pin on the screen, or null. */
@@ -415,8 +653,8 @@ public class NodeCanvas extends UiComponent {
         List<Area> areas = new ArrayList<>(frames.values());
         for (int i = areas.size() - 1; i >= 0; i--) {
             Area area = areas.get(i);
-            if (!graph.readOnly() && grip(area).contains(x, y)) return Hit.of(Part.FRAME_GRIP, area.frame.id());
-            if (titleBar(area).contains(x, y)) return Hit.of(Part.FRAME, area.frame.id());
+            if (!graph.readOnly() && grip(area).contains(x, y)) return Hit.of(Part.FRAME_GRIP, area.id);
+            if ((area.note ? area.bounds() : titleBar(area)).contains(x, y)) return Hit.of(Part.FRAME, area.id);
         }
         return Hit.BACKGROUND;
     }
@@ -445,7 +683,7 @@ public class NodeCanvas extends UiComponent {
     private Bounds titleBar(Area area) {
         int scale = far() ? farScale() : 1;
         int height = far() ? 9 * scale + 6 : FRAME_TITLE;
-        int text = Minecraft.getInstance().font.width(area.frame.title()) * scale + 12;
+        int text = Minecraft.getInstance().font.width(area.text) * scale + 12;
         return new Bounds(area.x, area.y - height, Math.min(area.width, text), height);
     }
 
@@ -462,6 +700,12 @@ public class NodeCanvas extends UiComponent {
 
     @Override
     public boolean isFocusable() { return true; }
+
+    @Override
+    public boolean capturesTab() { return !graph.readOnly(); }
+
+    /** Whether Shift is down, which adds to the selection. */
+    protected boolean shiftDown() { return Screen.hasShiftDown(); }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
@@ -482,7 +726,7 @@ public class NodeCanvas extends UiComponent {
         }
         Hit hit = hitAt(mouseX, mouseY);
         if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
-            if (hit.part() == Part.BACKGROUND && !graph.readOnly()) request(null, null, mouseX, mouseY);
+            openMenu(hit);
             return true;
         }
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) press(hit);
@@ -493,22 +737,90 @@ public class NodeCanvas extends UiComponent {
         return InputConstants.isKeyDown(Minecraft.getInstance().getWindow().getWindow(), GLFW.GLFW_KEY_SPACE);
     }
 
+    private void openMenu(Hit hit) {
+        boolean editable = !graph.readOnly();
+        UiView screen = view();
+        if (hit.part() == Part.BACKGROUND) {
+            if (editable) request(placeAt(null, null, startX, startY), false);
+            return;
+        }
+        List<ContextMenu.Item> items = new ArrayList<>();
+        if (hit.wire() != null) {
+            setSelection(List.of(), hit.wire().wire);
+            if (editable) items.add(item("remove_wire", Shortcut.key(GLFW.GLFW_KEY_DELETE), this::deleteSelection));
+        } else {
+            if (!selection.contains(hit.id())) select(hit.id());
+            items.addAll(handler.menu(selection()));
+            if (!items.isEmpty()) items.add(ContextMenu.Item.SEPARATOR);
+            if (editable && frames.containsKey(hit.id()) && selection.size() == 1) {
+                items.add(item("edit_text", Shortcut.key(GLFW.GLFW_KEY_F2), () -> editText(hit.id())));
+            }
+            items.add(item("copy", Shortcut.command(GLFW.GLFW_KEY_C), this::copySelection));
+            if (editable) {
+                items.add(item("cut", Shortcut.command(GLFW.GLFW_KEY_X), this::cutSelection));
+                items.add(item("duplicate", Shortcut.command(GLFW.GLFW_KEY_D), this::duplicateSelection));
+                items.add(item("frame", Shortcut.command(GLFW.GLFW_KEY_G), this::frameSelection));
+                items.add(ContextMenu.Item.SEPARATOR);
+                items.add(item("delete", Shortcut.key(GLFW.GLFW_KEY_DELETE), this::deleteSelection));
+            }
+        }
+        if (screen != null && !items.isEmpty()) screen.showOverlay(new ContextMenu(startX, startY, items));
+    }
+
+    private static ContextMenu.Item item(String name, Shortcut shortcut, Runnable action) {
+        return ContextMenu.Item.action(Component.translatable("r_ui_lib.graph." + name), action).withShortcut(shortcut);
+    }
+
+    /** The title of a frame or the text of a note, typed in its place. */
+    private void editText(int id) {
+        UiView screen = view();
+        Area area = frames.get(id);
+        if (screen == null || area == null || graph.readOnly()) return;
+        Bounds at = placed().toOuter(area.note ? new Bounds(area.x, area.y, area.width, 19) : titleBar(area));
+        Bounds over = new Bounds(at.x(), at.y(), Math.max(area.note ? 180 : 120, at.width()), at.height());
+        screen.showOverlay(new FieldEditor(area.text.getString(), area.note ? 200 : 48, over, text -> !text.isBlank(),
+                text -> handler.edit(new GraphEdit.SetText(id, text.strip()))));
+    }
+
     private void press(Hit hit) {
         boolean editable = !graph.readOnly();
+        boolean shift = shiftDown();
+        narrows = false;
+        long now = Util.getMillis();
+        boolean twice = hit.part() == Part.FRAME && hit.id() == clickedId && now - clickedAt <= DOUBLE_CLICK_MILLIS;
+        clickedId = hit.part() == Part.FRAME ? hit.id() : 0;
+        clickedAt = twice ? 0 : now;
+        if (twice && editable && !shift) {
+            select(hit.id());
+            editText(hit.id());
+            return;
+        }
+        if (shift && (hit.part() == Part.NODE || hit.part() == Part.SLOT || hit.part() == Part.FRAME)) {
+            Set<Integer> wanted = new LinkedHashSet<>(selection);
+            if (!wanted.remove(hit.id())) wanted.add(hit.id());
+            setSelection(wanted, null);
+            if (editable && wanted.contains(hit.id())) grab(hit.id());
+            return;
+        }
         switch (hit.part()) {
-            case BACKGROUND -> clearSelection();
-            case WIRE -> select(false, 0, hit.wire().wire);
-            case WIRE_ADD -> request(null, hit.wire().wire, startX, startY);
+            case BACKGROUND -> {
+                selectedBefore = List.copyOf(selection);
+                lassoAdds = shift;
+                if (!shift) clearSelection();
+                drag = Drag.LASSO;
+            }
+            case WIRE -> setSelection(List.of(), hit.wire().wire);
+            case WIRE_ADD -> request(placeAt(null, hit.wire().wire, startX, startY), false);
             case WIRE_REMOVE -> {
                 hoveredWire = null;
                 handler.edit(new GraphEdit.Disconnect(hit.wire().wire));
             }
-            case NEXT -> request(hit.pin(), null, startX, startY);
+            case NEXT -> request(placeAt(hit.pin(), null, startX, startY), false);
             case PIN -> { if (editable) pull(hit.pin()); }
             case SLOT -> {
-                if (!editable || !use(hit.id(), hit.slot())) grab(hit.id(), editable);
+                if (!editable || !use(hit.id(), hit.slot())) take(hit.id(), editable);
             }
-            case NODE, FRAME -> grab(hit.id(), editable);
+            case NODE, FRAME -> take(hit.id(), editable);
             case FRAME_GRIP -> {
                 select(hit.id());
                 Area area = frames.get(hit.id());
@@ -519,23 +831,22 @@ public class NodeCanvas extends UiComponent {
         }
     }
 
-    private void grab(int id, boolean movable) {
-        select(id);
-        if (!movable) return;
+    private void take(int id, boolean movable) {
+        narrows = selection.contains(id) && selection.size() > 1;
+        if (!narrows) select(id);
+        if (movable) grab(id);
+        else if (narrows) select(id);
+    }
+
+    /** Holds the selection by one of its parts, for a drag. */
+    private void grab(int id) {
+        Set<Integer> held = new LinkedHashSet<>();
+        held.add(id);
+        held.addAll(withContents());
         starts.clear();
-        Area area = frames.get(id);
-        if (area == null) {
-            NodeCard card = cards.get(id);
-            starts.add(new Start(id, card.x, card.y));
-        } else {
-            starts.add(new Start(id, area.x, area.y));
-            Bounds inside = new Bounds(area.x, area.y, area.width, area.height);
-            for (NodeCard card : cards.values()) {
-                if (inside.contains(card.x, card.y)) starts.add(new Start(card.node.id(), card.x, card.y));
-            }
-            for (Area other : frames.values()) {
-                if (other != area && inside.contains(other.x, other.y)) starts.add(new Start(other.frame.id(), other.x, other.y));
-            }
+        for (int each : held) {
+            Bounds at = place(each);
+            starts.add(new Start(each, at.x(), at.y()));
         }
         drag = Drag.MOVE;
     }
@@ -567,7 +878,7 @@ public class NodeCanvas extends UiComponent {
         GraphField field = slot.field();
         Bounds over = slotArea(cards.get(node), slot);
         if (field.options().isEmpty()) {
-            screen.showOverlay(new FieldEditor(field, over, value -> handler.edit(new GraphEdit.SetNumber(node, field.id(), value))));
+            screen.showOverlay(FieldEditor.number(field, over, value -> handler.edit(new GraphEdit.SetNumber(node, field.id(), value))));
             return;
         }
         List<ContextMenu.Item> items = new ArrayList<>();
@@ -577,13 +888,57 @@ public class NodeCanvas extends UiComponent {
         screen.showOverlay(new ContextMenu(over, items));
     }
 
-    private void request(PinRef pin, GraphWire wire, double x, double y) {
+    /** Lets the player choose what goes there. With the keyboard, pins of nodes that are there can be chosen too. */
+    private void request(GraphPlace place, boolean keyboard) {
+        UiView screen = view();
+        if (screen == null || graph.readOnly()) return;
+        List<NodeChoice> choices = new ArrayList<>(handler.choices(place));
+        Map<String, PinRef> existing = new HashMap<>();
+        if (keyboard && place.pin() != null) addExisting(place.pin(), choices, existing);
+        if (choices.isEmpty()) {
+            loose = null;
+            screen.toastHost().info(Component.translatable("r_ui_lib.graph.none_fits"));
+            return;
+        }
+        screen.showOverlay(new NodePicker(place.screenX(), place.screenY(), choices, choice -> {
+            PinRef end = existing.get(choice.id());
+            if (end == null) {
+                put(choice, place, keyboard);
+                return;
+            }
+            handler.edit(new GraphEdit.Connect(place.pin().output() ? new GraphWire(place.pin(), end) : new GraphWire(end, place.pin())));
+            sync();
+            select(end.node());
+            reveal(end.node());
+        }).setRecent(recent));
+    }
+
+    private void addExisting(PinRef pin, List<NodeChoice> choices, Map<String, PinRef> existing) {
+        for (NodeCard card : cards.values()) {
+            for (GraphPin each : card.node.pins(!pin.output())) {
+                PinRef end = new PinRef(card.node.id(), each.id(), !pin.output());
+                // An input that has a wire would lose it without a word.
+                if (!end.output() && linked.contains(end) || each.missing()) continue;
+                if ((pin.output() ? graph.refusal(pin, end) : graph.refusal(end, pin)) != null) continue;
+                String id = EXISTING + end.node() + ':' + end.pin();
+                existing.put(id, end);
+                choices.add(NodeChoice.of(id, card.node.title(), Component.translatable("r_ui_lib.graph.existing"))
+                        .withDetail(each.label().getString().isEmpty() ? Component.empty() : Component.literal("\u2192 ").append(each.label()))
+                        .withIcon(card.node.icon(), card.node.iconColor()));
+            }
+        }
+    }
+
+    /** The id under which a {@link NodePicker} opened with the keyboard lists a pin that is there. */
+    public static String choiceOf(PinRef pin) { return EXISTING + pin.node() + ':' + pin.pin(); }
+
+    private GraphPlace placeAt(PinRef pin, GraphWire wire, double x, double y) {
         double canvasX = placed().toInnerX(x);
         double canvasY = placed().toInnerY(y);
         // Beside the pin there is no room for a node; it goes where the next column starts.
-        if (pin != null && drag != Drag.WIRE) canvasX = pinCenter(pin)[0] + 40;
-        if (pin != null && drag != Drag.WIRE) canvasY = pinCenter(pin)[1];
-        handler.addRequested(new GraphPlace(snap(canvasX), snap(canvasY), pin, wire, x, y));
+        if (pin != null) canvasX = pinCenter(pin)[0] + 40;
+        if (pin != null) canvasY = pinCenter(pin)[1];
+        return new GraphPlace(snap(canvasX), snap(canvasY), pin, wire, x, y);
     }
 
     private static int snap(double value) { return (int) Math.round(value / SNAP) * SNAP; }
@@ -629,8 +984,27 @@ public class NodeCanvas extends UiComponent {
                 area.height = Math.max(GraphFrame.MIN_HEIGHT, snap(starts.get(0).y() + dy));
             }
             case WIRE -> catchPin();
+            case LASSO -> {
+                Set<Integer> caught = new LinkedHashSet<>(lassoAdds ? selectedBefore : List.of());
+                Bounds area = placed().toInner(lasso());
+                for (NodeCard card : cards.values()) if (touches(area, card.x, card.y, card.width(), card.height())) caught.add(card.node.id());
+                for (Area each : frames.values()) {
+                    // A frame is caught whole, so that its nodes can be selected without it.
+                    Bounds at = each.bounds();
+                    boolean whole = area.contains(at.x(), at.y()) && area.contains(at.right() - 1, at.bottom() - 1);
+                    if (each.note ? touches(area, at.x(), at.y(), at.width(), at.height()) : whole) caught.add(each.id);
+                }
+                setSelection(caught, null);
+            }
             default -> { }
         }
+    }
+
+    /** The area of the lasso on the screen, at least a unit wide. */
+    private Bounds lasso() {
+        int left = (int) Math.floor(Math.min(startX, pointerX));
+        int top = (int) Math.floor(Math.min(startY, pointerY));
+        return new Bounds(left, top, (int) Math.ceil(Math.max(startX, pointerX)) - left + 1, (int) Math.ceil(Math.max(startY, pointerY)) - top + 1);
     }
 
     @Override
@@ -649,7 +1023,10 @@ public class NodeCanvas extends UiComponent {
             return true;
         }
         drag = Drag.NONE;
-        if (!moved) return true;
+        if (!moved) {
+            if (done == Drag.MOVE && narrows) select(starts.get(0).id());
+            return true;
+        }
         if (done == Drag.MOVE) {
             List<GraphEdit.Position> positions = new ArrayList<>();
             for (Start start : starts) {
@@ -659,12 +1036,12 @@ public class NodeCanvas extends UiComponent {
             }
             GraphEdit.Position first = positions.get(0);
             read = false;
-            if (first.x() != starts.get(0).x() || first.y() != starts.get(0).y()) handler.edit(new GraphEdit.Move(positions));
+            if (first.x() != starts.get(0).x() || first.y() != starts.get(0).y()) handler.edit(new GraphEdit.Move(positions, false));
         } else if (done == Drag.RESIZE) {
             Area area = frames.get(starts.get(0).id());
             read = false;
             if (area.width != starts.get(0).x() || area.height != starts.get(0).y()) {
-                handler.edit(new GraphEdit.ResizeFrame(area.frame.id(), area.width, area.height));
+                handler.edit(new GraphEdit.Resize(area.id, area.width, area.height));
             }
         }
         return true;
@@ -675,7 +1052,9 @@ public class NodeCanvas extends UiComponent {
         if (drag == Drag.VIEW) view = startView;
         // What was moved goes back to where the graph has it.
         if (drag == Drag.MOVE || drag == Drag.RESIZE) read = false;
+        boolean lasso = drag == Drag.LASSO;
         drag = Drag.NONE;
+        if (lasso) setSelection(selectedBefore, null);
         endPull();
     }
 
@@ -692,7 +1071,7 @@ public class NodeCanvas extends UiComponent {
         wheel -= notches;
         Hit hit = hitAt(mouseX, mouseY);
         if (drag == Drag.NONE && hit.part() == Part.SLOT && hit.slot().kind() == NodeCard.Kind.FIELD && hit.slot().field().stepper()
-                && anySelected && selected == hit.id() && !graph.readOnly()) {
+                && selection.contains(hit.id()) && !graph.readOnly()) {
             step(hit.id(), hit.slot().field(), Integer.signum(notches));
             return true;
         }
@@ -702,8 +1081,168 @@ public class NodeCanvas extends UiComponent {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode != GLFW.GLFW_KEY_ESCAPE || drag == Drag.NONE) return false;
-        cancel();
+        if (drag != Drag.NONE) {
+            if (keyCode == GLFW.GLFW_KEY_ESCAPE) cancel();
+            return true;
+        }
+        fitIfWanted();
+        sync();
+        if (Shortcut.command(GLFW.GLFW_KEY_A).matches(keyCode, modifiers)) selectAll();
+        else if (Shortcut.command(GLFW.GLFW_KEY_C).matches(keyCode, modifiers)) copySelection();
+        else if (Shortcut.command(GLFW.GLFW_KEY_X).matches(keyCode, modifiers)) cutSelection();
+        else if (Shortcut.command(GLFW.GLFW_KEY_V).matches(keyCode, modifiers)) paste();
+        else if (Shortcut.command(GLFW.GLFW_KEY_D).matches(keyCode, modifiers)) duplicateSelection();
+        else if (Shortcut.command(GLFW.GLFW_KEY_G).matches(keyCode, modifiers)) frameSelection();
+        else if (Shortcut.command(GLFW.GLFW_KEY_Z).matches(keyCode, modifiers)) { if (!graph.readOnly()) handler.undo(); }
+        else if (Shortcut.command(GLFW.GLFW_KEY_Y).matches(keyCode, modifiers)
+                || Shortcut.command(GLFW.GLFW_KEY_Z).withShift().matches(keyCode, modifiers)) { if (!graph.readOnly()) handler.redo(); }
+        else if (Shortcut.key(GLFW.GLFW_KEY_1).matches(keyCode, modifiers)) fit();
+        else if (Shortcut.key(GLFW.GLFW_KEY_2).matches(keyCode, modifiers)) fitSelection();
+        else {
+            int dx = keyCode == GLFW.GLFW_KEY_RIGHT ? 1 : keyCode == GLFW.GLFW_KEY_LEFT ? -1 : 0;
+            int dy = keyCode == GLFW.GLFW_KEY_DOWN ? 1 : keyCode == GLFW.GLFW_KEY_UP ? -1 : 0;
+            if (dx != 0 || dy != 0) return arrow(dx, dy, modifiers);
+            return plainKey(keyCode, modifiers);
+        }
+        return true;
+    }
+
+    private boolean plainKey(int keyCode, int modifiers) {
+        if ((modifiers & (GLFW.GLFW_MOD_CONTROL | GLFW.GLFW_MOD_ALT | GLFW.GLFW_MOD_SUPER | GLFW.GLFW_MOD_SHIFT)) != 0) return false;
+        boolean editable = !graph.readOnly();
+        switch (keyCode) {
+            case GLFW.GLFW_KEY_ESCAPE -> {
+                if (cursor != null) cursor = null;
+                else if (selection.isEmpty() && selectedWire == null) return false;
+                else clearSelection();
+            }
+            case GLFW.GLFW_KEY_DELETE, GLFW.GLFW_KEY_BACKSPACE -> {
+                if (cursor == null) deleteSelection();
+                else if (editable) dropWireOf(cursor);
+            }
+            case GLFW.GLFW_KEY_TAB -> addWithKeyboard();
+            case GLFW.GLFW_KEY_F2 -> { if (selection.size() == 1) editText(selection.iterator().next()); }
+            case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
+                if (cursor != null) addWithKeyboard();
+                else if (selection.size() != 1) return false;
+                else if (cards.containsKey(selection.iterator().next())) cursor = firstPin(cards.get(selection.iterator().next()));
+                else editText(selection.iterator().next());
+            }
+            default -> { return false; }
+        }
+        return true;
+    }
+
+    /** The next step, or else the first value it gives, or else what it takes. */
+    private PinRef firstPin(NodeCard card) {
+        PinRef flow = card.freeFlow(linked);
+        if (flow != null) return flow;
+        for (int side = 1; side >= 0; side--) {
+            for (GraphPin pin : card.node.pins(side == 1)) {
+                PinRef ref = new PinRef(card.node.id(), pin.id(), side == 1);
+                if (!pin.type().flow() || !linked.contains(ref)) return ref;
+            }
+        }
+        return null;
+    }
+
+    private void addWithKeyboard() {
+        if (graph.readOnly()) return;
+        PinRef pin = cursor;
+        if (pin == null && selection.size() == 1 && cards.containsKey(selection.iterator().next())) pin = firstPin(cards.get(selection.iterator().next()));
+        if (pin == null) {
+            GraphPlace place = freePlace(null, pointerOrMiddle());
+            request(place, true);
+            return;
+        }
+        double[] center = pinCenter(pin);
+        GraphPlace place = freePlace(pin, new double[]{center[0] + (pin.output() ? 40 : -40), center[1]});
+        request(new GraphPlace(place.x(), place.y(), pin, null, placed().toOuterX(center[0] + (pin.output() ? 12 : -12)), placed().toOuterY(center[1])), true);
+        if (view() != null && !view().overlays().isEmpty()) loose = new Loose(pin, place.x(), place.y());
+    }
+
+    /** An output with several wires keeps them: which one is meant is not clear. */
+    private void dropWireOf(PinRef pin) {
+        List<WireShape> held = wires.stream().filter(shape -> shape.wire.from().equals(pin) || shape.wire.to().equals(pin)).toList();
+        if (held.size() == 1) handler.edit(new GraphEdit.Disconnect(held.get(0).wire));
+    }
+
+    private boolean arrow(int dx, int dy, int modifiers) {
+        boolean command = (modifiers & (GLFW.GLFW_MOD_CONTROL | GLFW.GLFW_MOD_SUPER)) != 0;
+        if (command) {
+            goTo(dx, dy);
+        } else if (cursor != null) {
+            movePin(dx, dy);
+        } else if (selection.isEmpty()) {
+            return false;
+        } else if (!graph.readOnly()) {
+            List<GraphEdit.Position> positions = new ArrayList<>();
+            for (int id : withContents()) {
+                Bounds at = place(id);
+                positions.add(new GraphEdit.Position(id, at.x() + dx * SNAP, at.y() + dy * SNAP));
+            }
+            handler.edit(new GraphEdit.Move(positions, true));
+        }
+        return true;
+    }
+
+    private void movePin(int dx, int dy) {
+        NodeCard card = cards.get(cursor.node());
+        List<GraphPin> pins = card.node.pins(cursor.output());
+        if (dy != 0) {
+            int index = 0;
+            while (!pins.get(index).id().equals(cursor.pin())) index++;
+            cursor = new PinRef(cursor.node(), pins.get(Math.floorMod(index + dy, pins.size())).id(), cursor.output());
+        } else if (cursor.output() != dx > 0) {
+            PinRef closest = null;
+            for (GraphPin pin : card.node.pins(dx > 0)) {
+                PinRef each = new PinRef(cursor.node(), pin.id(), dx > 0);
+                if (closest == null || Math.abs(pinCenter(each)[1] - pinCenter(cursor)[1]) < Math.abs(pinCenter(closest)[1] - pinCenter(cursor)[1])) closest = each;
+            }
+            if (closest != null) cursor = closest;
+        }
+    }
+
+    /** Selects the closest node on that side of the selected one, or the first of all. */
+    private void goTo(int dx, int dy) {
+        if (cards.isEmpty()) return;
+        NodeCard from = selection.size() == 1 ? cards.get(selection.iterator().next()) : null;
+        NodeCard best = from == null ? cards.values().iterator().next() : null;
+        double closest = Double.MAX_VALUE;
+        for (NodeCard card : cards.values()) {
+            if (from == null || card == from) continue;
+            double x = card.x + card.width() / 2.0 - from.x - from.width() / 2.0;
+            double y = card.y + card.height() / 2.0 - from.y - from.height() / 2.0;
+            double ahead = x * dx + y * dy;
+            double distance = ahead + 2 * Math.abs(dx != 0 ? y : x);
+            if (ahead > 0 && distance < closest) {
+                closest = distance;
+                best = card;
+            }
+        }
+        if (best == null) return;
+        select(best.node.id());
+        reveal(best.node.id());
+    }
+
+    // Dropping from a palette
+
+    @Override
+    public boolean drop(Object payload, double mouseX, double mouseY) {
+        if (!(payload instanceof NodeChoice choice) || graph.readOnly() || !bounds().contains(mouseX, mouseY)) return false;
+        fitIfWanted();
+        sync();
+        Hit hit = hitAt(mouseX, mouseY);
+        if (hit.wire() != null) {
+            GraphPlace onWire = placeAt(null, hit.wire().wire, mouseX, mouseY);
+            for (NodeChoice each : handler.choices(onWire)) {
+                if (each.id().equals(choice.id())) {
+                    put(each, onWire, false);
+                    return true;
+                }
+            }
+        }
+        put(choice, new GraphPlace(snap(placed().toInnerX(mouseX) - 16), snap(placed().toInnerY(mouseY) - 12), null, null, mouseX, mouseY), false);
         return true;
     }
 
@@ -807,7 +1346,7 @@ public class NodeCanvas extends UiComponent {
         } else if (old != null && inTheOpen) {
             handler.edit(new GraphEdit.Disconnect(old.wire));
         } else if (place != null) {
-            handler.addRequested(place);
+            request(place, false);
         }
     }
 
@@ -889,7 +1428,9 @@ public class NodeCanvas extends UiComponent {
         sync();
         UiView screen = view();
         if (loose != null && (screen == null || screen.overlays().isEmpty() || pinCenter(loose.pin()) == null)) loose = null;
-        hover(context.mouseX(), context.mouseY());
+        mouseX = context.mouseX();
+        mouseY = context.mouseY();
+        hover(mouseX, mouseY);
         GraphStyle colors = style == null ? GraphStyle.of(context.theme()) : style;
         UiTransform placed = placed();
         var pose = context.graphics().pose();
@@ -903,6 +1444,10 @@ public class NodeCanvas extends UiComponent {
                         placed.toInner(bounds()), hoveredSlot(context));
             } finally {
                 pose.popPose();
+            }
+            if (drag == Drag.LASSO && moved) {
+                UiPaint.rect(context, lasso(), UiPaint.withAlpha(colors.selected(), 0.13));
+                UiPaint.outline(context, lasso(), colors.selected());
             }
         }
     }
@@ -931,17 +1476,21 @@ public class NodeCanvas extends UiComponent {
     private void drawGraph(UiContext context, GraphStyle colors, Bounds seen, NodeCard.Slot hovered) {
         boolean far = far();
         boolean editable = !graph.readOnly();
-        for (Area area : frames.values()) if (touches(seen, area.x, area.y - 60, area.width, area.height + 60)) drawFrame(context, colors, area);
+        Map<PinRef, NodeCard.PinLook> shown = cursor == null || drag == Drag.WIRE ? looks : Map.of(cursor, NodeCard.PinLook.CAUGHT);
+        for (Area area : frames.values()) if (touches(seen, area.x, area.y - 60, area.width, area.height + 60)) {
+            if (area.note) drawNote(context, colors, area);
+            else drawFrame(context, colors, area);
+        }
         drawWires(context, colors, seen);
         for (NodeCard card : cards.values()) {
             // Pins and the button for the next step stick out.
             if (!touches(seen, card.x - 8, card.y - 2, card.width() + 36, card.height() + 4)) continue;
             card.update(context, colors, graph);
-            boolean marked = anySelected && selected == card.node.id();
+            boolean marked = selection.contains(card.node.id());
             // One batch for the texts of a card instead of one for each.
             context.graphics().drawManaged(() -> {
                 if (far) card.paintFar(context, colors, quads, marked, farScale());
-                else card.paint(context, colors, quads, marked, linked, NodeCard.looks(looks), hovered, editable && drag != Drag.WIRE);
+                else card.paint(context, colors, quads, marked, linked, NodeCard.looks(shown), hovered, editable && drag != Drag.WIRE);
             });
         }
         quads.clear();
@@ -977,8 +1526,8 @@ public class NodeCanvas extends UiComponent {
     private void drawFrame(UiContext context, GraphStyle colors, Area area) {
         int right = area.x + area.width;
         int bottom = area.y + area.height;
-        int color = area.frame.color() | 0xFF000000;
-        boolean marked = anySelected && selected == area.frame.id();
+        int color = area.color | 0xFF000000;
+        boolean marked = selection.contains(area.id);
         int line = marked ? colors.selected() : UiPaint.mixColor(color, 0xFF000000, 0.2);
         Bounds bar = titleBar(area);
         quads.clear();
@@ -992,9 +1541,29 @@ public class NodeCanvas extends UiComponent {
         quads.rect(bar.x(), bar.y(), bar.right(), bar.bottom(), UiPaint.mixColor(color, 0xFF000000, 0.45));
         quads.draw(context);
         int scale = far() ? farScale() : 1;
-        var title = UiText.ellipsize(context.font(), area.frame.title(), Math.max(1, (area.width - 12) / scale));
+        var title = UiText.ellipsize(context.font(), area.text, Math.max(1, (area.width - 12) / scale));
         NodeCard.scaled(context, bar.x() + 6, bar.y() + (bar.height() - 7 * scale) / 2, scale,
                 () -> NodeCard.text(context, title, 0, 0, 0xFFF6EDD8));
+    }
+
+    private void drawNote(UiContext context, GraphStyle colors, Area area) {
+        int right = area.x + area.width;
+        int bottom = area.y + area.height;
+        int paper = area.color | 0xFF000000;
+        int ink = UiPaint.mixColor(paper, 0xFF000000, 0.78);
+        boolean marked = selection.contains(area.id);
+        int edge = marked ? 2 : 1;
+        quads.clear();
+        quads.rect(area.x + 2, area.y + 2, right + 2, bottom + 2, colors.shadow());
+        quads.rect(area.x, area.y, right, bottom, marked ? colors.selected() : UiPaint.mixColor(paper, 0xFF000000, 0.35));
+        quads.rect(area.x + edge, area.y + edge, right - edge, bottom - edge, paper);
+        for (int i = 0; i < 3; i++) quads.rect(right - 3 - 2 * i, bottom - 4, right - 2 - 2 * i, bottom - 3, ink);
+        quads.draw(context);
+        // From far away it is only a color, as the rows of a node are.
+        if (far()) return;
+        var lines = context.font().split(area.text, area.width - 14);
+        int room = Math.max(1, (area.height - 10) / 10);
+        for (int i = 0; i < Math.min(room, lines.size()); i++) NodeCard.text(context, lines.get(i), area.x + 7, area.y + 6 + i * 10, ink);
     }
 
     private void drawWires(UiContext context, GraphStyle colors, Bounds seen) {

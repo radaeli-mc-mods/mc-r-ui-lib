@@ -15,5 +15,19 @@
   "r_ui_lib.graph.no_outputs": "Este node não tem saídas",
   "r_ui_lib.graph.next": "Adicionar o próximo passo",
   "r_ui_lib.graph.insert": "Inserir um node no fio",
-  "r_ui_lib.graph.remove_wire": "Remover o fio"
+  "r_ui_lib.graph.remove_wire": "Remover o fio",
+  "r_ui_lib.graph.search": "Buscar nodes...",
+  "r_ui_lib.graph.recent": "Recentes",
+  "r_ui_lib.graph.none_fits": "Nenhum node encaixa aqui",
+  "r_ui_lib.graph.none_found": "Nada com esse nome",
+  "r_ui_lib.graph.existing": "Já na tela",
+  "r_ui_lib.graph.copy": "Copiar",
+  "r_ui_lib.graph.cut": "Recortar",
+  "r_ui_lib.graph.paste": "Colar",
+  "r_ui_lib.graph.duplicate": "Duplicar",
+  "r_ui_lib.graph.delete": "Excluir",
+  "r_ui_lib.graph.frame": "Pôr numa moldura",
+  "r_ui_lib.graph.edit_text": "Editar texto",
+  "r_ui_lib.panel.fold": "Recolher painel",
+  "r_ui_lib.panel.open": "Abrir %s"
 }
