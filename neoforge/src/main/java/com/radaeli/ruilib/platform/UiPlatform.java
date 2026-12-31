@@ -20,6 +20,19 @@ public final class UiPlatform {
         return screen.mouseScrolled(x, y, 0, delta);
     }
     public static ResourceLocation id(String namespace, String path) { return ResourceLocation.fromNamespaceAndPath(namespace, path); }
+    /** Draws solid quads in one batch: eight numbers, x and y of each corner, and one color per quad. */
+    public static void quads(GuiGraphics graphics, float[] corners, int[] colors, int count) {
+        org.joml.Matrix4f pose = graphics.pose().last().pose();
+        com.mojang.blaze3d.vertex.VertexConsumer buffer =
+                graphics.bufferSource().getBuffer(net.minecraft.client.renderer.RenderType.gui());
+        for (int quad = 0; quad < count; quad++) {
+            for (int corner = 0; corner < 4; corner++) {
+                int at = quad * 8 + corner * 2;
+                buffer.addVertex(pose, corners[at], corners[at + 1], 0).setColor(colors[quad]);
+            }
+        }
+        graphics.flush();
+    }
     public static void outline(GuiGraphics graphics, int x, int y, int width, int height, int color) {
         graphics.renderOutline(x, y, width, height, color);
     }

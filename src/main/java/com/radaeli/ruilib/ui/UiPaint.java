@@ -319,9 +319,7 @@ public final class UiPaint {
         }
         if(bounds.width()<5||bounds.height()<5)return;
         var shown=UiText.ellipsize(context.font(),label,Math.max(0,bounds.width()-8));
-        context.graphics().enableScissor(bounds.x()+2,bounds.y()+2,bounds.right()-2,bounds.bottom()-2);
-        try {text(context,shown,bounds.centerX()-context.font().width(shown)/2+offset,bounds.centerY()-UiText.height(context)/2+offset,color,UiTextStyle.BODY);}
-        finally {context.graphics().disableScissor();}
+        try (UiClip ignored = UiClip.push(context.graphics(), bounds.x()+2,bounds.y()+2,bounds.right()-2,bounds.bottom()-2)) {text(context,shown,bounds.centerX()-context.font().width(shown)/2+offset,bounds.centerY()-UiText.height(context)/2+offset,color,UiTextStyle.BODY);}
     }
 
     public static void tab(UiContext context, Bounds bounds, boolean selected, boolean focused) {

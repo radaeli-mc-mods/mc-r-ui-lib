@@ -142,11 +142,8 @@ public final class ScrollView extends UiContainer implements DropTarget {
                 && lastFont != null && lastTheme != null) layoutChildren(lastFont, lastTheme);
         if(surface!=SurfaceVariant.PLAIN){if(!context.theme().skin().surface(context,bounds(),surface==SurfaceVariant.DEFAULT?SurfaceVariant.INSET:surface,WorkshopSkin.WELL))UiPaint.panel(context,bounds());}
         Bounds viewport=context.theme().skin().pixelated()?bounds().inset(Insets.all(context.theme().skin().metrics().frameInset())):bounds();
-        context.graphics().enableScissor(viewport.x(),viewport.y(),viewport.right(),viewport.bottom());
-        try {
+        try (UiClip ignored = UiClip.push(context, viewport)) {
             super.render(context);
-        } finally {
-            context.graphics().disableScissor();
         }
         if (maxScrollOffset() > 0 && bounds().height() > 0) {
             int trackX = bounds().right() - 4;

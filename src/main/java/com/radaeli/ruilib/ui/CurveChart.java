@@ -767,7 +767,8 @@ public final class CurveChart extends UiComponent {
             this.context = context;
             this.graphics = context.graphics();
             this.clip = clip;
-            this.scale = Math.max(1, Minecraft.getInstance().getWindow().getGuiScale());
+            this.scale = Math.max(1, Minecraft.getInstance().getWindow().getGuiScale()
+                    * UiTransform.of(graphics.pose()).scale());
             this.clipLeft = (int) Math.ceil(clip.x() * scale);
             this.clipTop = (int) Math.ceil(clip.y() * scale);
             this.clipRight = (int) Math.floor(clip.right() * scale);

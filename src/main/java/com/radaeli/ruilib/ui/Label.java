@@ -28,12 +28,11 @@ public final class Label extends UiComponent {
   int fontWidth=Math.max(0,(int)(bounds().width()/c.theme().tokens().typography().scale(style)));
   truncated=c.font().width(text)>fontWidth;
   if(overflow==UiText.Overflow.VISIBLE){UiPaint.text(c,text,bounds().x(),bounds().y(),col,style);return;}
-  c.graphics().enableScissor(bounds().x(),bounds().y(),bounds().right(),bounds().bottom());
-  try {
+  try (UiClip ignored = UiClip.push(c.graphics(), bounds().x(),bounds().y(),bounds().right(),bounds().bottom())) {
    if(overflow==UiText.Overflow.WRAP){var lines=c.font().split(text,Math.max(1,fontWidth));truncated=lines.size()>maxLines;
     for(int i=0;i<Math.min(maxLines,lines.size());i++)UiPaint.text(c,lines.get(i),bounds().x(),bounds().y()+i*lineHeight,col,style);
    }else if(overflow==UiText.Overflow.ELLIPSIS)UiPaint.text(c,UiText.ellipsize(c.font(),text,fontWidth),bounds().x(),bounds().y(),col,style);
    else UiPaint.text(c,text,bounds().x(),bounds().y(),col,style);
-  }finally{c.graphics().disableScissor();}
+  }
  }
 }
