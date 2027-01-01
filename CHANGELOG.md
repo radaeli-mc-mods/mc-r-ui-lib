@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.18.0] - Unreleased
+
+### Added
+
+- Added a shared animation clock and eased values for mods that animate blocks, items and cameras, so their movement stays smooth when the server lags or corrects the time.
+
 ## [0.17.0] - Unreleased
 
 ### Added
