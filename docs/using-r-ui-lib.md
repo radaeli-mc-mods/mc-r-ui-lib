@@ -330,6 +330,54 @@ Then Tab adds a node or connects to one that is there, Enter goes into the pins 
 the selected node, and Ctrl with an arrow goes to the next one. Shift and Tab leaves
 the canvas.
 
+## Animations in the world
+
+Blocks, held items and cameras animate with `AnimationClock` and `AnimatedValue`
+(since 0.18.0). Do not animate with `level.getGameTime() + partialTick`: the server
+sets the game time again every second, and everything drawn from it jumps, freezes or
+runs backwards when the two disagree.
+
+`AnimationClock.ticks()` counts ticks on this client, 20 a second. It moves once per
+frame, never goes back, stands still while the game is paused, and advances at most
+two ticks in one frame, so a stall delays an animation instead of skipping it.
+
+`AnimatedValue` eases a number to its target. The server only needs to send the
+target, and the renderer follows it:
+
+```java
+import com.radaeli.ruilib.client.animation.AnimatedValue;
+import com.radaeli.ruilib.client.animation.AnimationClock;
+
+/** Draws a gate that swings to the angle its block entity holds. */
+public final class GateRenderer implements BlockEntityRenderer<GateBlockEntity> {
+    private static final double SWING_TICKS = 10;
+    private final Map<GateBlockEntity, AnimatedValue> swings = new WeakHashMap<>();
+
+    @Override
+    public void render(GateBlockEntity gate, float partialTick, PoseStack poses,
+                       MultiBufferSource buffers, int light, int overlay) {
+        double angle = swings.computeIfAbsent(gate, key -> new AnimatedValue(SWING_TICKS))
+                .follow(gate.angle(), AnimationClock.ticks());
+        poses.pushPose();
+        poses.mulPose(Axis.YP.rotationDegrees((float) angle));
+        // Draw the gate here.
+        poses.popPose();
+    }
+}
+```
+
+- The first `follow`, and one after the value was out of sight for longer than a move
+  takes, finds it already at the target. Nothing plays late when it comes into view.
+- A new target in the middle of a move starts from the value shown and keeps its speed
+  when it goes the same way. The value never passes its target.
+- Parts that must turn as one pass the same start to `follow(target, startedAt, now)`,
+  even when their targets arrived in different frames.
+- `moveTo`, `place`, `at` and `moving` control a value by hand.
+
+The clock differs between clients and says nothing about the server: keep the game time
+for anything that must agree with it. Ponder pauses the game, and the clock with it, so
+in a scene draw the target directly. Both classes are client only.
+
 ## Scrolling lists
 
 While its content is taller than the viewport, `ScrollView` keeps the scrollbar
