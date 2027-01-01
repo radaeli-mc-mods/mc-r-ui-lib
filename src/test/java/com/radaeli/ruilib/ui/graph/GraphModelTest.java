@@ -12,6 +12,11 @@ public class GraphModelTest {
     private static final PinType NUMBER = new PinType("number", PinShape.CIRCLE, -1, false);
 
     @Test public void zoomsCoverWholePixels() {
+        for (int scale = 1; scale <= 6; scale++) {
+            double[] all = ZoomSteps.of(scale);
+            double least = all[ZoomSteps.readable(all, scale)];
+            assertTrue("readable at " + scale, scale == 1 ? least == 1 : least * scale >= 2 && least <= 1);
+        }
         assertArrayEquals(new double[]{0.25, 0.5, 1, 1.5, 2}, ZoomSteps.of(2), 1e-9);
         assertArrayEquals(new double[]{0.25, 0.5, 1, 1.5, 2}, ZoomSteps.of(4), 1e-9);
         assertArrayEquals(new double[]{0.5, 1, 2}, ZoomSteps.of(1), 1e-9);

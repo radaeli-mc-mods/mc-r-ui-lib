@@ -6,6 +6,7 @@
 
 - Added text fields on the nodes of a canvas, typed in place like the numbers.
 - Added a way to offer another node when a wire is dropped on a pin that does not take it.
+- Added a way to open a large graph at a size that can be read, instead of always showing all of it; tidying up does the same.
 
 ## [0.16.0] - 2026-12-31
 
