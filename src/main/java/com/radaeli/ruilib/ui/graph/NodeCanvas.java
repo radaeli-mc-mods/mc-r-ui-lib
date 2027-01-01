@@ -1025,6 +1025,11 @@ public class NodeCanvas extends UiComponent implements DropTarget {
         if (screen == null) return;
         GraphField field = slot.field();
         Bounds over = slotArea(cards.get(node), slot);
+        if (field.text() != null) {
+            screen.showOverlay(new FieldEditor(field.text(), field.maxLength(), over, view.scale(), text -> true,
+                    text -> handler.edit(new GraphEdit.SetFieldText(node, field.id(), text))));
+            return;
+        }
         if (field.options().isEmpty()) {
             screen.showOverlay(FieldEditor.number(field, over, view.scale(), value -> handler.edit(new GraphEdit.SetNumber(node, field.id(), value))));
             return;
@@ -1466,6 +1471,7 @@ public class NodeCanvas extends UiComponent implements DropTarget {
 
     private void dropWire() {
         PinRef target = caught;
+        PinRef refused = null;
         Component refusal = null;
         boolean inTheOpen = false;
         if (moved && target == null) {
@@ -1480,12 +1486,16 @@ public class NodeCanvas extends UiComponent implements DropTarget {
                     under = pin;
                 }
             }
-            if (under != null && refusals.containsKey(under)) refusal = refusals.get(under);
+            if (under != null && refusals.containsKey(under)) refused = under;
             else if (card == null) inTheOpen = bounds().contains(pointerX, pointerY);
             else if (card.node.id() != pulled.node()) {
                 target = firstThatTakes(card);
-                if (target == null) refusal = reasonFor(card);
+                if (target == null) refused = meantIn(card);
+                if (target == null && refused == null) {
+                    refusal = Component.translatable(pulled.output() ? "r_ui_lib.graph.no_inputs" : "r_ui_lib.graph.no_outputs");
+                }
             }
+            if (refused != null) refusal = refusals.get(refused);
         }
         boolean wasMoved = moved;
         PinRef from = pulled;
@@ -1497,6 +1507,8 @@ public class NodeCanvas extends UiComponent implements DropTarget {
         drag = Drag.NONE;
         endPull();
         if (!wasMoved) return;
+        if (refused != null && refused.output() != from.output() && !graph.readOnly() && handler.refused(
+                from.output() ? from : refused, from.output() ? refused : from, pointerX, pointerY)) return;
         if (refusal != null) {
             UiView screen = view();
             if (screen != null) screen.toastHost().warning(refusal);
@@ -1522,10 +1534,10 @@ public class NodeCanvas extends UiComponent implements DropTarget {
         return taken;
     }
 
-    /** Why no pin of a node takes the wire, by the one the player most likely meant. */
-    private Component reasonFor(NodeCard card) {
+    /** The pin the player most likely meant on a node where none takes the wire, or null when it has none on that side. */
+    private PinRef meantIn(NodeCard card) {
         List<GraphPin> pins = card.node.pins(!pulled.output());
-        if (pins.isEmpty()) return Component.translatable(pulled.output() ? "r_ui_lib.graph.no_inputs" : "r_ui_lib.graph.no_outputs");
+        if (pins.isEmpty()) return null;
         boolean flow = cards.get(pulled.node()).node.pin(pulled.pin(), pulled.output()).type().flow();
         GraphPin meant = pins.get(0);
         for (GraphPin pin : pins) {
@@ -1534,7 +1546,7 @@ public class NodeCanvas extends UiComponent implements DropTarget {
                 break;
             }
         }
-        return refusals.get(new PinRef(card.node.id(), meant.id(), !pulled.output()));
+        return new PinRef(card.node.id(), meant.id(), !pulled.output());
     }
 
     private void endPull() {

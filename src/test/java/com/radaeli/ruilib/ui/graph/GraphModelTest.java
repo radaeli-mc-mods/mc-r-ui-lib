@@ -29,6 +29,14 @@ public class GraphModelTest {
         }
     }
 
+    @Test
+    public void aTextFieldKeepsItsTextThroughTheOtherSettings() {
+        GraphField field = GraphField.text("name", Component.literal("Main"), "Main", 24).withClear();
+        assertEquals("Main", field.text());
+        assertEquals(24, field.maxLength());
+        assertNull(GraphField.number("n", Component.literal("1"), 1.0, 0, 2).text());
+    }
+
     @Test public void numbersAreReadAsTyped() {
         GraphField field = GraphField.number("n", Component.literal("1"), 1.0, -10, 50);
         assertEquals(Double.valueOf(12.5), field.parse(" 12,5 "));

@@ -33,7 +33,7 @@ public class FlowDemoTest {
                 new GraphEdit.Disconnect(level), new GraphEdit.Connect(new GraphWire(PinRef.output(tank, "amount"), PinRef.input(remap, "value"))),
                 new GraphEdit.Reconnect(level, new GraphWire(PinRef.output(tank, "percent"), PinRef.input(tube, "value"))),
                 new GraphEdit.SetNumber(every, "ticks", 40.0), new GraphEdit.SetNumber(remap, "in_max", 50.0),
-                new GraphEdit.SetChoice(remap, "in_min", "7"), new GraphEdit.RowAction(tank, "more"),
+                new GraphEdit.SetChoice(remap, "in_min", "7"), new GraphEdit.RowAction(tank, "more"), new GraphEdit.SetFieldText(tank, "name", "Spare"),
                 new GraphEdit.Delete(Set.of(remap)), new GraphEdit.Delete(Set.of(frame, note, tank)));
     }
 

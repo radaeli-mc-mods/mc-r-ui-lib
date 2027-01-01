@@ -265,6 +265,11 @@ its wires are thicker and it may sit in the header. A pin that no longer exists 
 still has a wire stays in the node as `missing`. Reuse the same `UiIcon` object, so
 that equal nodes are not measured again.
 
+`GraphField.text` is a text typed on the node (since 0.17.0); it arrives as
+`GraphEdit.SetFieldText`. When a wire is dropped on a pin that does not take it,
+`GraphHandler.refused` may offer something else there, such as a node that turns one
+type into the other, and return true to keep the canvas from saying why not.
+
 The canvas edits fields and shows refusals through the `UiView` on the screen;
 override `view()` when it lives elsewhere. Colors come from the theme, or from a
 `GraphStyle`. Zooms are those at which a unit covers whole pixels, close to 25, 50,

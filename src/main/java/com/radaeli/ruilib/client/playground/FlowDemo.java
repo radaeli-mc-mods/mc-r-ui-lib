@@ -52,6 +52,7 @@ final class FlowDemo implements GraphView, GraphHandler {
         int x;
         int y;
         boolean all;
+        String name = "Main";
         boolean missing;
         boolean draft;
 
@@ -71,6 +72,7 @@ final class FlowDemo implements GraphView, GraphHandler {
             all = from.all;
             missing = from.missing;
             draft = from.draft;
+            name = from.name;
         }
     }
 
@@ -219,6 +221,8 @@ final class FlowDemo implements GraphView, GraphHandler {
                     .row(range("To", field(node, "out_min", -9999, 9999), field(node, "out_max", -9999, 9999)))
                     .row(GraphRow.output(pin("result", "Result", NUMBER)));
             case TANK -> {
+                shown.row(GraphRow.cells(List.of(new GraphCell.Text(text("Tank"))), List.of(new GraphCell.Field(
+                        GraphField.text("name", text(node.name.isEmpty() ? "..." : node.name), node.name, 24)))));
                 shown.row(GraphRow.output(pin("percent", "Level", NUMBER))).row(GraphRow.output(pin("amount", "Amount", NUMBER)))
                         .row(GraphRow.output(pin("severity", "Severity", OPTION)));
                 if (node.all) shown.row(GraphRow.output(pin("low", "Is low", YES_NO))).row(GraphRow.output(pin("name", "Name", TEXT)));
@@ -296,7 +300,7 @@ final class FlowDemo implements GraphView, GraphHandler {
     public GraphValue value(PinRef pin) {
         Node node = nodes.get(pin.node());
         if (node.missing) return GraphValue.missing(text("Not in the network"));
-        if (pin.pin().equals("name")) return new GraphValue(text("Main tank"));
+        if (pin.pin().equals("name")) return new GraphValue(text(node.name));
         if (pin.pin().equals("severity")) return new GraphValue(text(sample(PinRef.output(node.id, "percent")) < 40 ? "Caution" : "Normal"));
         if (pin.pin().equals("text")) {
             Double shown = sample(PinRef.input(node.id, "value"));
@@ -390,6 +394,8 @@ final class FlowDemo implements GraphView, GraphHandler {
         } else if (edit instanceof GraphEdit.SetChoice set) {
             if (set.value() == null) nodes.get(set.node()).numbers.remove(set.field());
             else nodes.get(set.node()).numbers.put(set.field(), Double.valueOf(set.value()));
+        } else if (edit instanceof GraphEdit.SetFieldText set) {
+            nodes.get(set.node()).name = set.text();
         } else if (edit instanceof GraphEdit.RowAction action) {
             Node node = nodes.get(action.node());
             if (action.action().equals("more")) node.all = !node.all;

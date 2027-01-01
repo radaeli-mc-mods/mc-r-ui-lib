@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.0] - Unreleased
+
+### Added
+
+- Added text fields on the nodes of a canvas, typed in place like the numbers.
+- Added a way to offer another node when a wire is dropped on a pin that does not take it.
+
 ## [0.16.0] - 2026-12-31
 
 ### Added

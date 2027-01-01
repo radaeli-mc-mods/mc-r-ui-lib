@@ -17,6 +17,12 @@ public interface GraphHandler {
     /** Adds what was chosen, connected to the pin or put on the wire of the place. Returns its id, which gets selected. */
     default OptionalInt add(NodeChoice choice, GraphPlace place) { return OptionalInt.empty(); }
 
+    /**
+     * A wire was dropped on a pin that does not take it. Return true after offering something else there, such as a node
+     * that turns one into the other; otherwise the canvas says why it was refused.
+     */
+    default boolean refused(PinRef output, PinRef input, double screenX, double screenY) { return false; }
+
     /** More items for the menu of the right button, above those of the canvas. */
     default List<ContextMenu.Item> menu(Set<Integer> ids) { return List.of(); }
 
