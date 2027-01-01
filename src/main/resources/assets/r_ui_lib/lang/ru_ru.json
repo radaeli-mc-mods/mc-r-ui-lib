@@ -1,0 +1,11 @@
+{
+  "key.r_ui_lib.dispatch_test_toast": "Тестовый тост UI Toolkit",
+  "key.r_ui_lib.open_item_slot_example": "Пример слота Open Item",
+  "screen.r_ui_lib.item_slot_example.inventory": "Игровой инвентарь",
+  "screen.r_ui_lib.item_slot_example.filter_b": "Фильтр B",
+  "key.r_ui_lib.open_ui_playground": "Игровая площадка Open UI Toolkit",
+  "screen.r_ui_lib.item_slot_example.instructions": "Нажмите на элемент инвентаря, чтобы забрать его, затем нажмите слот или выпустите его. JEI drag-and-drop также работает.",
+  "screen.r_ui_lib.item_slot_example": "Пример слота R-Ui Lib",
+  "screen.r_ui_lib.item_slot_example.filter_a": "Фильтр А",
+  "screen.r_ui_lib.item_slot_example.title": "Скамейка для испытания слотов"
+}
