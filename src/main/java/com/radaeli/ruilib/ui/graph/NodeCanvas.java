@@ -145,6 +145,7 @@ public class NodeCanvas extends UiComponent implements DropTarget {
     private double[] steps = ZoomSteps.of(1);
     private boolean fitWanted = true;
     private boolean fitSelection;
+    private boolean fitReadable;
     private double wheel;
     private UiTransform gridView;
     private Bounds gridBounds;
@@ -346,12 +347,23 @@ public class NodeCanvas extends UiComponent implements DropTarget {
     public void fit() {
         fitWanted = true;
         fitSelection = false;
+        fitReadable = false;
+    }
+
+    /**
+     * As {@link #fit}, but never so far that the text takes effort to read: a graph too large for that is shown from
+     * its start. For opening a graph, and after tidying one up.
+     */
+    public void fitReadable() {
+        fit();
+        fitReadable = true;
     }
 
     /** Shows everything selected, at 100% at most, or the whole graph when nothing is. */
     public void fitSelection() {
         fitWanted = true;
         fitSelection = true;
+        fitReadable = false;
     }
 
     private void fitIfWanted() {
@@ -364,10 +376,14 @@ public class NodeCanvas extends UiComponent implements DropTarget {
             setView(new UiTransform(40, 40, steps[normal]));
             return;
         }
-        int step = normal;
-        while (step > 0 && ((shown.width() + 44) * steps[step] > bounds().width() || (shown.height() + 48) * steps[step] > bounds().height())) step--;
+        int step = normal, last = 0;
+        if (fitReadable) last = Math.min(normal, ZoomSteps.readable(steps, pixels));
+        while (step > last && ((shown.width() + 44) * steps[step] > bounds().width() || (shown.height() + 48) * steps[step] > bounds().height())) step--;
         double x = (shown.x() + shown.right()) / 2.0, y = (shown.y() + shown.bottom()) / 2.0;
-        setView(new UiTransform(bounds().width() / 2.0 - x * steps[step], bounds().height() / 2.0 - y * steps[step], steps[step]));
+        double left = bounds().width() / 2.0 - x * steps[step], top = bounds().height() / 2.0 - y * steps[step];
+        if (fitReadable && shown.width() * steps[step] > bounds().width()) left = 22 * steps[step] - shown.x() * steps[step];
+        if (fitReadable && shown.height() * steps[step] > bounds().height()) top = 24 * steps[step] - shown.y() * steps[step];
+        setView(new UiTransform(left, top, steps[step]));
     }
 
     /** What everything takes, or only the selection; null when there is nothing. */
@@ -489,7 +505,7 @@ public class NodeCanvas extends UiComponent implements DropTarget {
         if (!some) {
             Bounds all = placed().toOuter(content(false));
             Bounds room = bounds();
-            if (all.x() < room.x() || all.y() < room.y() || all.right() > room.right() || all.bottom() > room.bottom()) fit();
+            if (all.x() < room.x() || all.y() < room.y() || all.right() > room.right() || all.bottom() > room.bottom()) fitReadable();
         }
         fitIfWanted();
         glide(1e-9);

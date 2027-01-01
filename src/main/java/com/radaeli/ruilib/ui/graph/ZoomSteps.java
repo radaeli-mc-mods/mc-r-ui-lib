@@ -20,6 +20,13 @@ final class ZoomSteps {
         }).distinct().toArray();
     }
 
+    /** The farthest step at which a unit still covers two physical pixels, or one where that is all there is at 100%. */
+    static int readable(double[] steps, int pixelsPerUnit) {
+        int step = 0;
+        while (step < steps.length - 1 && steps[step] < 1 && steps[step] * pixelsPerUnit < 2 - 1e-9) step++;
+        return step;
+    }
+
     static int nearest(double[] steps, double zoom) {
         int best = 0;
         for (int i = 1; i < steps.length; i++) {
