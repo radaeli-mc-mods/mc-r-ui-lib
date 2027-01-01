@@ -70,6 +70,10 @@ public sealed interface GraphEdit {
     record SetChoice(int node, String field, String value) implements GraphEdit {
     }
 
+    /** The new text of a {@link GraphField#text} field. */
+    record SetFieldText(int node, String field, String text) implements GraphEdit {
+    }
+
     /** A link of the node was clicked, in a row or in the footer. */
     record RowAction(int node, String action) implements GraphEdit {
     }
